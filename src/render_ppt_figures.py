@@ -53,6 +53,19 @@ def main() -> int:
     cv2.putText(pair, "Rendered 3DGS (715,793 Gaussians)", (22 + tw, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.56, (134, 239, 172), 1, cv2.LINE_AA)
     cv2.imwrite(str(args.out_dir / "fig_gs_pair.png"), pair)
 
+    # Light white-background academic version for PPT & README
+    pair_light = np.full((th + 46, tw * 2 + 28, 3), (255, 255, 255), dtype=np.uint8)
+    l_ell = cv2.resize(ell, (tw, th), interpolation=cv2.INTER_AREA)
+    l_nrm = cv2.resize(norm, (tw, th), interpolation=cv2.INTER_AREA)
+    pair_light[36 : 36 + th, 8 : 8 + tw] = l_ell
+    pair_light[36 : 36 + th, 20 + tw : 20 + tw * 2] = l_nrm
+    cv2.rectangle(pair_light, (7, 35), (8 + tw, 36 + th), (226, 232, 240), 1)
+    cv2.rectangle(pair_light, (19 + tw, 35), (20 + tw * 2, 36 + th), (226, 232, 240), 1)
+    # BGR dark navy (15, 23, 42 -> 42, 23, 15)
+    cv2.putText(pair_light, "3D Gaussian Ellipsoids (Scale 0.20x)", (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.56, (184, 78, 29), 1, cv2.LINE_AA)
+    cv2.putText(pair_light, "Rendered 3DGS (715,793 Gaussians)", (22 + tw, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.56, (110, 118, 15), 1, cv2.LINE_AA)
+    cv2.imwrite(str(args.out_dir / "fig_gs_pair_light.png"), pair_light)
+
     # 2. High-angle limitation shot (far above JetBot's fixed 28cm capture height!)
     high = render_view(gs, [2.15, 3.75, 2.22], -58.0, -40.0, 960, 540, 78.0, 1.0, device)
     cv2.imwrite(str(args.out_dir / "fig_limitation_high_angle.png"), high)

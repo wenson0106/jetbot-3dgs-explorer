@@ -1,93 +1,66 @@
 # Virtual JetBot 3DGS Explorer
 
-A virtual indoor robot setup that uses a **360° camera**, a **2D LiDAR**, and **autonomous floor coverage** to capture multi-view data, train a **3D Gaussian Splatting (3DGS)** scene, and let you walk around the reconstructed space in a browser with wall collision.
+We built a virtual indoor setup using a **JetBot v3**, a **2D LiDAR (LDS-01)**, and a **360° camera (Ricoh Theta V)** to capture full indoor coverage, train a **3D Gaussian Splatting (3DGS)** scene, and walk around it in a browser.
+
+**Live demo:** https://indoorgs.20256573.xyz
 
 <p align="center">
-  <img src="media/jetbot_lidar_hero.png" width="760" alt="Virtual JetBot v3 with LDS-01 2D LiDAR and Ricoh Theta V 360 camera">
+  <img src="media/jetbot_lidar_hero.png" width="720" alt="Virtual JetBot v3 with LDS-01 2D LiDAR and Ricoh Theta V">
 </p>
 
-## Why I Built This
+## Why we built this
 
-I started by recording a real apartment with a phone to train indoor 3DGS. Plain white walls kept breaking camera tracking, and the moment I moved the camera away from my walking path, holes and floating artifacts showed up everywhere.
+We first tried recording a real apartment with a phone to train indoor 3DGS. Plain white walls kept breaking camera tracking, and moving slightly off the walking path immediately showed holes.
 
-Switching to a virtual robot solves both problems for testing and prototyping:
-- Exact camera poses come straight from Blender (no tracking drift).
-- A wall-follow + back-and-forth coverage path covers **99.6%** of the walkable floor.
-- A 360° camera gives clean views in every direction, split into 6 distortion-free cubemap faces for training.
-- The same 2D occupancy map and simulated LiDAR guide both data collection and live collision in the web viewer.
+Using a virtual robot made it easy to test the full pipeline cleanly:
+- **Exact poses** directly from Blender (no tracking drift)
+- **99.6% floor coverage** via wall-follow + back-and-forth sweeps
+- **360° capture** split into 6 distortion-free cubemap faces per station
+- **2D occupancy map + LiDAR ray-casting** for live wall collision in the browser
 
-## Showcase
+## Results
 
-### 1. Autonomous Data Collection (3 Synced Views)
-![Data Collection Storyboard](media/demo_capture_storyboard.png)
-
-Video: [`media/demo_capture_composite.mp4`](media/demo_capture_composite.mp4) (speed ramps from fast → real-time → fast)
-- **Left**: 360° equirectangular camera on top of the robot
-- **Top-right**: Overhead view with simulated 2D LiDAR rays and swept path
-- **Bottom-right**: Chase camera 30° front-left of the JetBot
-
-### 2. 3D Gaussian Splatting Result
-![3DGS Ellipsoids vs Rendered View](media/gs_normal_vs_ellipsoids.png)
-
-Trained on **648 cubemap views** (108 stations × 6 faces) using `gsplat` on an RTX 4090 (~4.4 minutes):
+### 3D Gaussian Splatting
+Trained on **648 cubemap views** (108 stations × 6 faces) using `gsplat` on an RTX 4090 (~4.4 min):
 - **715,793** Gaussians
 - **32.62 dB PSNR / 0.9602 SSIM** across 72 unseen validation views ([validation grid](media/gs_val_qa.png))
-- First-person 3DGS walkthrough video: [`media/jetbot_3dgs_drive_tour.mp4`](media/jetbot_3dgs_drive_tour.mp4)
 
-### 3. Coverage Map & Known Limitation
-| Autonomous Coverage Path (99.6%) | High-Angle Limitation (2.2 m) |
+![3DGS Ellipsoids vs Rendered Room](media/gs_normal_vs_ellipsoids.png)
+
+### Live Web App (2 Tabs)
+![Live Web Interface](media/demo_live_ui.png)
+
+1. **Data Collection** — YouTube-style player with `0.5x–4x` speed control showing the synced 360° camera, top-down 2D LiDAR view, and front-left 30° robot view ([`media/capture_1x_composite.mp4`](media/capture_1x_composite.mp4)).
+2. **3DGS Space** — Walk inside at JetBot eye height (`28 cm`) using `WASD` + drag to look, with a live 2D LiDAR minimap, wall collision, and a floating **Ellipsoid Scale** slider (`0.08x–1.00x`).
+
+*(Note: collision runs on the 2D occupancy map derived from the floor layout, not directly on the 3DGS ellipsoids.)*
+
+### Coverage & High-Angle Limitation
+| Coverage Path (99.6%) | High-Angle Limitation (z = 2.2 m) |
 | :---: | :---: |
 | ![Coverage Plan](media/coverage_plan.png) | ![High-Angle Limitation](media/limitation_high_angle.png) |
 
-Because the robot's camera stays fixed at **28 cm**, views looking down from high above (like the top of the coffee table or sofa) were never observed and look softer or incomplete.
+Because the robot camera is fixed at **28 cm**, views looking down from above (tabletops, sofa cushions) were never observed and appear softer.
 
-## Interactive Web Demo
+## Quick Reproduce
 
-Run the local server and open `http://localhost:8765`:
-1. **Data Collection**: Synced 3-video playback (360° / top-down + LiDAR / front-left 30°) with speed ramp indicator.
-2. **3DGS**: Full 360° capture video side-by-side with the live 3DGS room and an **Ellipsoid Scale slider** (`0.08x` to `1.00x`).
-3. **Navigation**: Walk inside the reconstructed space at JetBot eye height (`28 cm`) with smooth WASD movement, live 2D LiDAR rays on the minimap, and wall/furniture collision.
+### Requirements
+- **Blender 5.2+** (Cycles OptiX recommended)
+- **Python 3.10+**, CUDA, `ffmpeg`, and an NVIDIA GPU
+- `pip install -r requirements.txt`
 
-## Repository Structure
-
-```text
-jetbot-3dgs-explorer/
-├── src/
-│   ├── scene_layout.py         # Apartment layout and obstacle boxes
-│   ├── coverage_planner.py     # 2D occupancy grid + autonomous coverage path
-│   ├── lidar_sim.py            # Analytical 2D LiDAR ray simulator
-│   ├── build_and_render.py     # Blender 5.2 scene builder & Cycles OptiX renderer
-│   ├── compose_demo_videos.py  # Speed-ramped multi-view videos with LiDAR overlay
-│   ├── train_3dgs.py           # gsplat 3DGS training + validation + tour video
-│   ├── render_ppt_figures.py   # Comparison & limitation screenshots
-│   ├── viewer_server.py        # Flask + gsplat live streaming server
-│   ├── viewer_ui.html          # Minimal 3-tab browser UI
-│   └── build_ppt.py            # Slide deck generator
-├── media/                      # Videos and rendered screenshots
-├── presentation/
-│   └── JetBot_3DGS_Presentation.pptx
-├── requirements.txt
-└── LICENSE
+### 1. Download the 4 open-source STL meshes
+```bash
+mkdir -p data/jetbot_sim/assets
+curl -L -o data/jetbot_sim/assets/JetBot-v3-Chassis.stl https://raw.githubusercontent.com/dusty-nv/jetbot_ros/master/gazebo/models/jetbot/meshes/JetBot-v3-Chassis.stl
+curl -L -o data/jetbot_sim/assets/JetBot-v3-Wheel.stl   https://raw.githubusercontent.com/dusty-nv/jetbot_ros/master/gazebo/models/jetbot/meshes/JetBot-v3-Wheel.stl
+curl -L -o data/jetbot_sim/assets/lds.stl               https://raw.githubusercontent.com/issaiass/jetbot_description/master/meshes/laser/lds.stl
+curl -L -o data/jetbot_sim/assets/theta_v.stl           https://raw.githubusercontent.com/monschine/extract_camm/main/theta_v.stl
 ```
-
-*(Large binary outputs such as `splat.ply`, `scene.blend`, and raw frame folders are excluded via `.gitignore`.)*
-
-## How to Run
-
-### Prerequisites
-- **Blender 5.2+** with Cycles GPU (OptiX recommended)
-- **Python 3.10+** with CUDA (`torch`, `gsplat`, `fused-ssim`) and `ffmpeg`
-- An NVIDIA GPU (tested on RTX 4090)
-
-### 1. Download open-source CAD meshes
-Place these three STL files into `data/jetbot_sim/assets/`:
-- `JetBot-v3-Chassis.stl` & `JetBot-v3-Wheel.stl` from [`dusty-nv/jetbot_ros`](https://github.com/dusty-nv/jetbot_ros)
-- `lds.stl` (LDS-01 2D LiDAR) from [`issaiass/jetbot_description`](https://github.com/issaiass/jetbot_description)
-- `theta_v.stl` (Ricoh Theta V 360° camera) from [`monschine/extract_camm`](https://github.com/monschine/extract_camm)
 
 ### 2. Plan coverage path & simulate 2D LiDAR
 ```bash
-python src/coverage_planner.py --out-dir data/jetbot_sim --plot-path media/coverage_plan.png
+python src/coverage_planner.py --out-dir data/jetbot_sim --light-plot media/coverage_plan.png
 python src/lidar_sim.py --data-dir data/jetbot_sim --n-rays 72 --max-range 5.0
 ```
 
@@ -97,23 +70,29 @@ blender --background --python src/build_and_render.py -- --out-dir data/jetbot_s
 blender --background --python src/build_and_render.py -- --out-dir data/jetbot_sim --mode demo_capture
 ```
 
-### 4. Compose demo videos & train 3DGS
+### 4. Compose capture video & train 3DGS
 ```bash
-python src/compose_demo_videos.py --data-dir data/jetbot_sim --storyboard media/demo_capture_storyboard.png
+python src/compose_demo_videos.py --data-dir data/jetbot_sim
 python src/train_3dgs.py --data-dir data/jetbot_sim --steps 20000 --qa-png media/gs_val_qa.png
 ```
 
-### 5. Launch the live web viewer
+### 5. Start the web viewer
 ```bash
-python src/viewer_server.py --data-dir data/jetbot_sim --port 8765
+python src/viewer_server.py --data-dir data/jetbot_sim
 ```
-Open `http://localhost:8765` in your browser.
+
+## Repo Layout
+```text
+src/            # Blender builder, coverage planner, LiDAR sim, 3DGS trainer, web viewer
+media/          # Videos and screenshots (large .ply/.blend/frames excluded)
+presentation/   # 5-slide deck with speaker notes
+```
 
 ## Credits
-- Robot chassis & wheels: [`dusty-nv/jetbot_ros`](https://github.com/dusty-nv/jetbot_ros)
-- LDS-01 2D LiDAR mesh: [`issaiass/jetbot_description`](https://github.com/issaiass/jetbot_description)
-- Ricoh Theta V mesh: [`monschine/extract_camm`](https://github.com/monschine/extract_camm)
-- 3DGS rasterizer: [`nerfstudio-project/gsplat`](https://github.com/nerfstudio-project/gsplat)
+- JetBot v3 CAD: [`dusty-nv/jetbot_ros`](https://github.com/dusty-nv/jetbot_ros)
+- LDS-01 2D LiDAR CAD: [`issaiass/jetbot_description`](https://github.com/issaiass/jetbot_description)
+- Ricoh Theta V CAD: [`monschine/extract_camm`](https://github.com/monschine/extract_camm)
+- 3DGS renderer: [`nerfstudio-project/gsplat`](https://github.com/nerfstudio-project/gsplat)
 
 ## License
 MIT

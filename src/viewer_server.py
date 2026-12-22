@@ -153,6 +153,7 @@ def create_app(data_dir: Path) -> Flask:
         "capture_frontleft": vid_dir / "capture_frontleft.mp4",
         "full_360": vid_dir / "full_360.mp4",
         "capture_composite": vid_dir / "demo_capture_composite.mp4",
+        "capture_1x_composite": vid_dir / "capture_1x_composite.mp4",
     }
 
     app = Flask(__name__)

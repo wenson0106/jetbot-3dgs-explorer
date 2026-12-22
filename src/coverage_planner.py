@@ -580,10 +580,88 @@ def simulate_diff_drive_anim(
     return frames
 
 
+def save_light_academic_plot(
+    out_png: Path,
+    raw_free: np.ndarray,
+    nav_free: np.ndarray,
+    obstacle_map: np.ndarray,
+    anim_frames: list[dict],
+    train_stations: list[dict],
+    val_stations: list[dict],
+    final_cov_pct: float,
+) -> None:
+    scale = 6
+    gh, gw = obstacle_map.shape
+    canvas = np.full((gh * scale, gw * scale, 3), (252, 250, 248), dtype=np.uint8)
+
+    # Free & navigable space in subtle academic grays
+    free_u = cv2.resize(raw_free, (gw * scale, gh * scale), interpolation=cv2.INTER_NEAREST)
+    nav_u = cv2.resize(nav_free, (gw * scale, gh * scale), interpolation=cv2.INTER_NEAREST)
+    canvas[free_u > 0] = (242, 240, 238)
+    canvas[nav_u > 0] = (248, 246, 244)
+
+    # Swept coverage in soft academic teal tint (BGR)
+    cov = np.zeros((gh, gw), dtype=np.uint8)
+    r_px = max(1, int(round(SWEEP_RADIUS / GRID_RES)))
+    for fr in anim_frames:
+        gx, gy = world_to_grid(fr["x"], fr["y"])
+        cv2.circle(cov, (gx, gy), r_px, 1, -1)
+    cov = (cov & nav_free).astype(np.uint8)
+    cov_u = cv2.resize(cov, (gw * scale, gh * scale), interpolation=cv2.INTER_NEAREST)
+    canvas[cov_u > 0] = (232, 240, 204)
+
+    # Obstacles in crisp slate
+    for x0, y0, x1, y1, _z0, _z1, _name, cat in OBSTACLES:
+        p0 = (int(round(x0 / GRID_RES * scale)), int(round(y0 / GRID_RES * scale)))
+        p1 = (int(round(x1 / GRID_RES * scale)), int(round(y1 / GRID_RES * scale)))
+        col = (75, 65, 55) if cat == "wall" else (218, 212, 205)
+        cv2.rectangle(canvas, p0, p1, col, -1)
+        cv2.rectangle(canvas, p0, p1, (140, 128, 118), 1)
+
+    # Coverage path: deep navy wall-follow, crisp royal blue boustrophedon (BGR)
+    for i in range(1, len(anim_frames)):
+        f0, f1 = anim_frames[i - 1], anim_frames[i]
+        p0 = (int(round(f0["x"] / GRID_RES * scale)), int(round(f0["y"] / GRID_RES * scale)))
+        p1 = (int(round(f1["x"] / GRID_RES * scale)), int(round(f1["y"] / GRID_RES * scale)))
+        col = (138, 58, 30) if f1["phase"] == "wall_follow" else (216, 78, 29)
+        cv2.line(canvas, p0, p1, col, 2, cv2.LINE_AA)
+
+    # Capture stations
+    for st in train_stations:
+        p = (int(round(st["x"] / GRID_RES * scale)), int(round(st["y"] / GRID_RES * scale)))
+        col = (110, 118, 15) if st["z"] < 0.35 else (20, 130, 217)
+        cv2.circle(canvas, p, 3 if st["z"] < 0.35 else 5, col, -1)
+    for st in val_stations:
+        p = (int(round(st["x"] / GRID_RES * scale)), int(round(st["y"] / GRID_RES * scale)))
+        cv2.circle(canvas, p, 5, (28, 28, 185), -1)
+        cv2.circle(canvas, p, 6, (255, 255, 255), 1)
+
+    canvas = np.flipud(canvas).copy()
+    ch = canvas.shape[0]
+    for x0, y0, x1, y1, _z0, _z1, name, cat in OBSTACLES:
+        if cat == "wall":
+            continue
+        cx = int(round(((x0 + x1) * 0.5) / GRID_RES * scale)) - 26
+        cy = ch - int(round(((y0 + y1) * 0.5) / GRID_RES * scale)) + 4
+        cv2.putText(canvas, name.replace("_", " "), (max(2, cx), max(12, cy)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.34, (55, 45, 35), 1, cv2.LINE_AA)
+
+    cv2.rectangle(canvas, (0, 0), (canvas.shape[1] - 1, canvas.shape[0] - 1), (205, 198, 192), 2)
+    bar = np.full((40, canvas.shape[1], 3), (255, 255, 255), dtype=np.uint8)
+    title = (f"Autonomous Coverage Plan  |  Coverage: {final_cov_pct:.1f}%  |  "
+             f"Train: {len(train_stations)} ({len(train_stations)*6} views)  |  "
+             f"Val: {len(val_stations)} ({len(val_stations)*6} views)")
+    cv2.putText(bar, title, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (42, 23, 15), 1, cv2.LINE_AA)
+    out = np.vstack([bar, canvas])
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(out_png), out)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=Path, default=Path("/workspace/data/jetbot_sim"))
     ap.add_argument("--plot-path", type=Path, default=None)
+    ap.add_argument("--light-plot", type=Path, default=None)
     args = ap.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -704,6 +782,8 @@ def main() -> int:
 
     if args.plot_path is not None:
         save_verification_plot(args.plot_path, raw_free, nav_free, obstacle_map, anim_frames, train_stations, val_stations, final_cov_pct)
+    if args.light_plot is not None:
+        save_light_academic_plot(args.light_plot, raw_free, nav_free, obstacle_map, anim_frames, train_stations, val_stations, final_cov_pct)
 
     print(
         f"[coverage_planner] OK | cov={final_cov_pct:.1f}% | path={anim_frames[-1]['arc_m']:.1f}m | "

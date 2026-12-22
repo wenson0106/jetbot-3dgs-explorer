@@ -143,18 +143,45 @@ def main() -> int:
         t_imgs.append(draw_lidar_overlay(it, scans[i], top_cam))
         f_imgs.append(ifl)
 
-    # 1) Encode uniform-speed full_360.mp4 (Tab 2 left)
+    # 1) Encode uniform-speed full_360.mp4 AND clean uniform-1x composite (for YouTube-style player)
     full360_p = out_dir / "full_360.mp4"
+    comp1x_p = out_dir / "capture_1x_composite.mp4"
     proc_full = open_ffmpeg(full360_p, 854, 428, fps=fps)
+    proc_1x = open_ffmpeg(comp1x_p, 1280, 720, fps=fps)
     try:
-        for im in p_imgs:
-            assert proc_full.stdin is not None
+        for si, im in enumerate(p_imgs):
+            assert proc_full.stdin is not None and proc_1x.stdin is not None
             proc_full.stdin.write(im.tobytes())
+
+            # Clean uniform-1x 1-left + 2-right layout (NO baked speed badge or progress bar)
+            c1x = np.full((720, 1280, 3), (12, 16, 22), dtype=np.uint8)
+            left_w, left_h = 780, 390
+            lx, ly = 16, 165
+            c1x[ly : ly + left_h, lx : lx + left_w] = cv2.resize(im, (left_w, left_h), interpolation=cv2.INTER_AREA)
+            cv2.rectangle(c1x, (lx, ly), (lx + left_w - 1, ly + left_h - 1), (65, 78, 95), 1)
+            cv2.putText(c1x, "360 CAMERA", (lx + 10, ly - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (226, 232, 240), 1, cv2.LINE_AA)
+
+            rw, rh = 452, 254
+            rx = 812
+            ry1, ry2 = 96, 378
+            c1x[ry1 : ry1 + rh, rx : rx + rw] = cv2.resize(t_imgs[si], (rw, rh), interpolation=cv2.INTER_AREA)
+            cv2.rectangle(c1x, (rx, ry1), (rx + rw - 1, ry1 + rh - 1), (65, 78, 95), 1)
+            cv2.putText(c1x, f"TOP-DOWN + 2D LIDAR ({cov_frames[si]['coverage_pct']:.0f}%)", (rx + 8, ry1 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (125, 225, 255), 1, cv2.LINE_AA)
+
+            c1x[ry2 : ry2 + rh, rx : rx + rw] = cv2.resize(f_imgs[si], (rw, rh), interpolation=cv2.INTER_AREA)
+            cv2.rectangle(c1x, (rx, ry2), (rx + rw - 1, ry2 + rh - 1), (65, 78, 95), 1)
+            cv2.putText(c1x, "JETBOT VIEW (30 DEG FRONT-LEFT)", (rx + 8, ry2 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (134, 239, 172), 1, cv2.LINE_AA)
+
+            cv2.putText(c1x, "JETBOT 360 DATA COLLECTION", (18, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.70, (241, 245, 249), 2, cv2.LINE_AA)
+            proc_1x.stdin.write(c1x.tobytes())
     finally:
-        if proc_full.stdin is not None:
-            proc_full.stdin.close()
-        if proc_full.wait() != 0:
-            raise RuntimeError("ffmpeg full_360 failed")
+        for pr in (proc_full, proc_1x):
+            if pr.stdin is not None:
+                pr.stdin.close()
+            if pr.wait() != 0:
+                raise RuntimeError("ffmpeg 1x encode failed")
 
     # 2) Encode the 3 synchronized speed-ramped Tab 1 streams + 1 composite video
     cap360_p = out_dir / "capture_360.mp4"
@@ -228,7 +255,7 @@ def main() -> int:
         grid = np.vstack([np.hstack(story_tiles[:2]), np.hstack(story_tiles[2:])])
         cv2.imwrite(str(args.storyboard), grid)
 
-    for p in (cap360_p, captop_p, capfl_p, comp_p, full360_p):
+    for p in (cap360_p, captop_p, capfl_p, comp_p, comp1x_p, full360_p):
         print(f"[compose_demo] {p.name}: {p.stat().st_size / (1024*1024):.2f} MB", flush=True)
     return 0
 
