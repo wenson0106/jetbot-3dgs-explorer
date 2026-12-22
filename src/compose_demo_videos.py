@@ -90,26 +90,94 @@ def draw_lidar_overlay(img_bgr: np.ndarray, scan: dict, cam: dict) -> np.ndarray
     return out
 
 
-def open_ffmpeg(path: Path, w: int, h: int, fps: int = 24) -> subprocess.Popen:
+def open_ffmpeg(path: Path, w: int, h: int, fps: int = 24, crf: int = 20) -> subprocess.Popen:
     path.parent.mkdir(parents=True, exist_ok=True)
     return subprocess.Popen([
         "ffmpeg", "-y", "-v", "error",
         "-f", "rawvideo", "-vcodec", "rawvideo",
         "-s", f"{w}x{h}", "-pix_fmt", "bgr24", "-r", str(fps),
-        "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+        "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(crf),
         "-movflags", "+faststart",
         str(path),
     ], stdin=subprocess.PIPE)
+
+
+def compose_hq_streaming(data_dir: Path, out_dir: Path, fps: int, crf: int) -> int:
+    hq_dir = data_dir / "demo_frames_hq"
+    top_cam = json.loads((data_dir / "topdown_cam.json").read_text(encoding="utf-8"))
+    lidar_data = json.loads((data_dir / "lidar_scans.json").read_text(encoding="utf-8"))
+    scans = lidar_data["scans"]
+    cov = json.loads((data_dir / "coverage_path.json").read_text(encoding="utf-8"))
+    cov_frames = cov["anim_frames"]
+    n_src = len(cov_frames)
+
+    comp1x_p = out_dir / "capture_1x_composite.mp4"
+    tmp_p = out_dir / "capture_1x_composite.tmp.mp4"
+    if tmp_p.exists():
+        tmp_p.unlink()
+
+    print(f"[compose_hq] Streaming {n_src} frames @ {fps} fps (crf={crf}) -> {comp1x_p.name}", flush=True)
+    proc = open_ffmpeg(tmp_p, 1280, 720, fps=fps, crf=crf)
+    left_w, left_h, lx, ly = 780, 390, 16, 165
+    rw, rh, rx, ry1, ry2 = 452, 254, 812, 96, 378
+    try:
+        assert proc.stdin is not None
+        for i in range(n_src):
+            ip = cv2.imread(str(hq_dir / f"pano_{i:04d}.jpg"))
+            it = cv2.imread(str(hq_dir / f"topdown_{i:04d}.jpg"))
+            ifl = cv2.imread(str(hq_dir / f"frontleft_{i:04d}.jpg"))
+            if ip is None or it is None or ifl is None:
+                raise RuntimeError(f"Missing HQ frame triplet at index {i}")
+            it_ov = draw_lidar_overlay(it, scans[i], top_cam)
+
+            c1x = np.full((720, 1280, 3), (12, 16, 22), dtype=np.uint8)
+            c1x[ly : ly + left_h, lx : lx + left_w] = cv2.resize(ip, (left_w, left_h), interpolation=cv2.INTER_LINEAR)
+            cv2.rectangle(c1x, (lx, ly), (lx + left_w - 1, ly + left_h - 1), (65, 78, 95), 1)
+            cv2.putText(c1x, "360 CAMERA", (lx + 10, ly - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (226, 232, 240), 1, cv2.LINE_AA)
+
+            c1x[ry1 : ry1 + rh, rx : rx + rw] = cv2.resize(it_ov, (rw, rh), interpolation=cv2.INTER_LINEAR)
+            cv2.rectangle(c1x, (rx, ry1), (rx + rw - 1, ry1 + rh - 1), (65, 78, 95), 1)
+            cv2.putText(c1x, f"TOP-DOWN + 2D LIDAR ({cov_frames[i]['coverage_pct']:.0f}%)", (rx + 8, ry1 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (125, 225, 255), 1, cv2.LINE_AA)
+
+            c1x[ry2 : ry2 + rh, rx : rx + rw] = cv2.resize(ifl, (rw, rh), interpolation=cv2.INTER_LINEAR)
+            cv2.rectangle(c1x, (rx, ry2), (rx + rw - 1, ry2 + rh - 1), (65, 78, 95), 1)
+            cv2.putText(c1x, "JETBOT VIEW (30 DEG FRONT-LEFT)", (rx + 8, ry2 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (134, 239, 172), 1, cv2.LINE_AA)
+
+            cv2.putText(c1x, "JETBOT 360 DATA COLLECTION", (18, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.70, (241, 245, 249), 2, cv2.LINE_AA)
+            proc.stdin.write(c1x.tobytes())
+            if (i + 1) % 480 == 0 or i == n_src - 1:
+                print(f"[compose_hq] Encoded {i + 1}/{n_src} frames", flush=True)
+    finally:
+        if proc.stdin is not None:
+            proc.stdin.close()
+        rc = proc.wait()
+        if rc != 0:
+            if tmp_p.exists():
+                tmp_p.unlink()
+            raise RuntimeError(f"ffmpeg HQ encode failed with rc={rc}")
+
+    tmp_p.replace(comp1x_p)
+    print(f"[compose_hq] {comp1x_p.name}: {comp1x_p.stat().st_size / (1024*1024):.2f} MB ({n_src} frames @ {fps} fps = {n_src/fps:.2f}s)", flush=True)
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path, default=Path("/workspace/data/jetbot_sim"))
     ap.add_argument("--storyboard", type=Path, default=None)
+    ap.add_argument("--hq", action="store_true", help="Stream-encode demo_frames_hq JPG triplets into capture_1x_composite.mp4")
+    ap.add_argument("--fps", type=int, default=None)
+    ap.add_argument("--crf", type=int, default=None)
     args = ap.parse_args()
 
     out_dir = args.data_dir / "demo_videos"
     out_dir.mkdir(parents=True, exist_ok=True)
+    if args.hq:
+        fps_hq = args.fps if args.fps is not None else 48
+        crf_hq = args.crf if args.crf is not None else 24
+        return compose_hq_streaming(args.data_dir, out_dir, fps=fps_hq, crf=crf_hq)
     demo_dir = args.data_dir / "demo_frames"
     pano_dir = args.data_dir / "showcase_frames"
 

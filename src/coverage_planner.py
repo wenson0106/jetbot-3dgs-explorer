@@ -1,4 +1,4 @@
-"""Generate 2D occupancy grid, autonomous wall-follow + boustrophedon coverage path, and train/val stations."""
+"""Generate 2D occupancy grid, Roomba wall-follow + boustrophedon coverage path, and train/val stations."""
 from __future__ import annotations
 
 import argparse
@@ -127,7 +127,7 @@ def nearest_free(nav_free: np.ndarray, gx: int, gy: int) -> tuple[int, int]:
 
 
 def extract_wall_follow_phase(nav_free: np.ndarray, start_g: tuple[int, int]) -> list[tuple[int, int]]:
-    """Trace the outer perimeter contour of nav_free for Phase A (wall-following)."""
+    """Trace the outer perimeter contour of nav_free for Phase A (Roomba wall-following)."""
     contours, _ = cv2.findContours(nav_free, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     if not contours:
         return [start_g]
@@ -367,7 +367,7 @@ def save_verification_plot(
         cv2.rectangle(canvas, p0, p1, col, -1)
         cv2.rectangle(canvas, p0, p1, (165, 145, 125), 1)
 
-    # Draw coverage path (yellow=wall_follow, cyan=boustrophedon)
+    # Draw Roomba path (yellow=wall_follow, cyan=boustrophedon)
     for i in range(1, len(anim_frames)):
         f0, f1 = anim_frames[i - 1], anim_frames[i]
         p0 = (int(round(f0["x"] / GRID_RES * scale)), int(round(f0["y"] / GRID_RES * scale)))
@@ -463,7 +463,7 @@ def simulate_diff_drive_anim(
     nav_free: np.ndarray,
     n_frames: int = 360,
 ) -> list[dict]:
-    """True differential-drive kinematics: straight legs + smooth in-place corner pivots (zero crab-walk)."""
+    """True differential-drive Roomba kinematics: straight legs + smooth in-place corner pivots (zero crab-walk)."""
     clean = []
     for x, y, ph in waypoints:
         x, y = snap_to_free_world(x, y, nav_free)
@@ -662,6 +662,7 @@ def main() -> int:
     ap.add_argument("--out-dir", type=Path, default=Path("/workspace/data/jetbot_sim"))
     ap.add_argument("--plot-path", type=Path, default=None)
     ap.add_argument("--light-plot", type=Path, default=None)
+    ap.add_argument("--anim-frames", type=int, default=2880)
     args = ap.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -698,9 +699,9 @@ def main() -> int:
         if seg:
             cur_g = seg[-1]
 
-    # Prune staircase jitter into clean LOS straight legs, then simulate true differential-drive kinematics (360f = 15s @ 24fps)
+    # Prune staircase jitter into clean LOS straight legs, then simulate true differential-drive kinematics (default 2880f = 60s @ 48fps)
     simp_items = simplify_polyline_los(items_xy, nav_free)
-    anim_frames = simulate_diff_drive_anim(simp_items, nav_free, n_frames=360)
+    anim_frames = simulate_diff_drive_anim(simp_items, nav_free, n_frames=args.anim_frames)
     final_cov_pct = anim_frames[-1]["coverage_pct"]
     gh, gw = nav_free.shape
     nav_total = int(nav_free.sum())

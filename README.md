@@ -30,7 +30,7 @@ Trained on **648 cubemap views** (108 stations × 6 faces) using `gsplat` on an 
 ### Live Web App (2 Tabs)
 ![Live Web Interface](media/demo_live_ui.png)
 
-1. **Data Collection** — YouTube-style player with `0.5x–4x` speed control showing the synced 360° camera, top-down 2D LiDAR view, and front-left 30° robot view ([`media/capture_1x_composite.mp4`](media/capture_1x_composite.mp4)).
+1. **Data Collection** — YouTube-style player with `0.5x–8x` speed control (`60s @ 48 fps`) showing the synced 360° camera, top-down 2D LiDAR view, and front-left 30° robot view ([`media/capture_1x_composite.mp4`](media/capture_1x_composite.mp4)).
 2. **3DGS Space** — Walk inside at JetBot eye height (`28 cm`) using `WASD` + drag to look, with a live 2D LiDAR minimap, wall collision, and a floating **Ellipsoid Scale** slider (`0.08x–1.00x`).
 
 *(Note: collision runs on the 2D occupancy map derived from the floor layout, not directly on the 3DGS ellipsoids.)*
@@ -67,12 +67,12 @@ python src/lidar_sim.py --data-dir data/jetbot_sim --n-rays 72 --max-range 5.0
 ### 3. Build scene & render views in Blender
 ```bash
 blender --background --python src/build_and_render.py -- --out-dir data/jetbot_sim --mode all
-blender --background --python src/build_and_render.py -- --out-dir data/jetbot_sim --mode demo_capture
+blender --background --python src/build_and_render.py -- --out-dir data/jetbot_sim --mode demo_capture_hq --samples-showcase 8
 ```
 
 ### 4. Compose capture video & train 3DGS
 ```bash
-python src/compose_demo_videos.py --data-dir data/jetbot_sim
+python src/compose_demo_videos.py --data-dir data/jetbot_sim --hq --fps 48
 python src/train_3dgs.py --data-dir data/jetbot_sim --steps 20000 --qa-png media/gs_val_qa.png
 ```
 

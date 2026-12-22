@@ -117,20 +117,20 @@
     <!-- TAB 1: YouTube-style Data Collection Video -->
     <section id="pane-t1" class="tab-pane active">
       <div id="playerBox">
-        <video id="vidCapture" src="/api/video/capture_1x_composite" playsinline preload="auto"></video>
+        <video id="vidCapture" src="/api/video/capture_1x_composite?v=2" playsinline preload="auto"></video>
         <div id="ytControls">
-          <input id="ytSeek" type="range" min="0" max="15" step="0.02" value="0" />
+          <input id="ytSeek" type="range" min="0" max="60" step="0.02" value="0" />
           <div class="yt-row">
             <div class="yt-left">
               <button id="btnPlay" class="yt-btn">Play</button>
-              <span id="ytTime">0:00 / 0:15</span>
+              <span id="ytTime">0:00 / 1:00</span>
             </div>
             <div class="yt-right">
               <button class="yt-btn spd-btn" data-spd="0.5">0.5x</button>
               <button class="yt-btn spd-btn active" data-spd="1">1x</button>
               <button class="yt-btn spd-btn" data-spd="2">2x</button>
-              <button class="yt-btn spd-btn" data-spd="3">3x</button>
               <button class="yt-btn spd-btn" data-spd="4">4x</button>
+              <button class="yt-btn spd-btn" data-spd="8">8x</button>
               <button id="btnFs" class="yt-btn" title="Fullscreen">Full</button>
             </div>
           </div>
@@ -440,8 +440,8 @@
     const k = e.key.toLowerCase();
     if (activeTab === "t1") {
       if (k === " ") { e.preventDefault(); togglePlay(); }
-      else if (k === "arrowright") { vid.currentTime = Math.min(vid.duration || 15, vid.currentTime + 2); }
-      else if (k === "arrowleft") { vid.currentTime = Math.max(0, vid.currentTime - 2); }
+      else if (k === "arrowright") { vid.currentTime = Math.min(vid.duration || 60, vid.currentTime + 5); }
+      else if (k === "arrowleft") { vid.currentTime = Math.max(0, vid.currentTime - 5); }
       return;
     }
     if (["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) keys.add(k);

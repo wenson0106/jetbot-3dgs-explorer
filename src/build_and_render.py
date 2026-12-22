@@ -29,7 +29,7 @@ def parse_args() -> argparse.Namespace:
         argv = []
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--mode", choices=["all", "build", "dataset", "showcase", "hero", "demo_capture"], default="all")
+    ap.add_argument("--mode", choices=["all", "build", "dataset", "showcase", "hero", "demo_capture", "demo_capture_hq"], default="all")
     ap.add_argument("--samples-dataset", type=int, default=24)
     ap.add_argument("--samples-showcase", type=int, default=14)
     ap.add_argument("--cube-size", type=int, default=512)
@@ -1333,6 +1333,187 @@ def render_demo_capture(out_dir: Path, samples: int) -> None:
             print(f"[demo_capture] {i + 1}/{n_frames} frames in {time.time()-t0:.1f}s", flush=True)
 
 
+def render_demo_capture_hq(out_dir: Path, samples: int = 8) -> None:
+    """Fast 3-pass persistent-data render for high-FPS Tab 1 video (pano 512x256, topdown 480x270, frontleft 480x270)."""
+    sc = bpy.context.scene
+    cov = json.loads((out_dir / "coverage_path.json").read_text(encoding="utf-8"))
+    frames = cov["anim_frames"]
+    n_frames = len(frames)
+
+    col_jb = bpy.data.collections["JetBot"]
+    col_ceil = bpy.data.collections["Ceiling"]
+    col_sw = get_or_make_col("Showcase")
+    col_sw.hide_render = False
+
+    jb_root = bpy.data.objects["JetBot_Root"]
+    wl_obj = bpy.data.objects["JB_WheelPivot_L"]
+    wr_obj = bpy.data.objects["JB_WheelPivot_R"]
+
+    old_rib = bpy.data.objects.get("Swept_Ribbon")
+    if old_rib is not None:
+        bpy.data.objects.remove(old_rib, do_unlink=True)
+    mat_ribbon = make_solid_mat("RibbonTealSoft", (0.14, 0.78, 0.88), roughness=0.55, emission=0.45, alpha=0.32)
+    ribbon_obj = build_swept_ribbon_mesh("Swept_Ribbon", [(frames[0]["x"], frames[0]["y"])], 0.075, 0.006, mat_ribbon, col_sw)
+
+    # Cameras
+    cp_d = bpy.data.cameras.new("PanoHQCam")
+    cp_d.type = "PANO"
+    cp_d.panorama_type = "EQUIRECTANGULAR"
+    cp_o = bpy.data.objects.new("PanoHQCam", cp_d)
+    sc.collection.objects.link(cp_o)
+
+    w_d, h_d = 480, 270
+    ct_d = bpy.data.cameras.new("TopDownHQCam")
+    ct_d.type = "PERSP"
+    ct_d.lens = 24.0
+    ct_d.sensor_width = 36.0
+    ct_o = bpy.data.objects.new("TopDownHQCam", ct_d)
+    sc.collection.objects.link(ct_o)
+    top_pos = Vector((3.20, 2.55, 7.60))
+    top_tgt = Vector((3.20, 2.60, 0.0))
+    top_m = look_matrix(top_pos, top_tgt, Vector((0.0, 1.0, 0.0)))
+    ct_o.matrix_world = top_m
+
+    # Save exact 480x270 top-down intrinsics/extrinsics for pixel-accurate 2D LiDAR overlay
+    top_c2w = blender_to_cv_c2w(top_m)
+    top_w2c = np.linalg.inv(top_c2w)
+    fx_top = float(w_d) * (ct_d.lens / ct_d.sensor_width)
+    (out_dir / "topdown_cam.json").write_text(json.dumps({
+        "width": w_d,
+        "height": h_d,
+        "fx": fx_top,
+        "fy": fx_top,
+        "cx": w_d * 0.5,
+        "cy": h_d * 0.5,
+        "w2c": top_w2c.tolist(),
+    }, indent=2), encoding="utf-8")
+
+    cf_d = bpy.data.cameras.new("FrontLeftHQCam")
+    cf_d.type = "PERSP"
+    cf_d.lens = 34.0
+    cf_o = bpy.data.objects.new("FrontLeftHQCam", cf_d)
+    sc.collection.objects.link(cf_o)
+
+    demo_dir = out_dir / "demo_frames_hq"
+    demo_dir.mkdir(parents=True, exist_ok=True)
+    for stale in demo_dir.glob("*.jpg"):
+        stale.unlink()
+
+    # Fast persistent-data Cycles OptiX settings
+    set_cycles_optix(samples=samples, bounces=3)
+    sc.cycles.diffuse_bounces = 2
+    sc.cycles.glossy_bounces = 1
+    sc.cycles.adaptive_threshold = 0.04
+    sc.render.use_persistent_data = True
+    sc.render.image_settings.file_format = "JPEG"
+    sc.render.image_settings.quality = 92
+    sc.render.resolution_percentage = 100
+
+    # --- Pass 1: 360 Equirectangular Pano (512x256) ---
+    col_jb.hide_render = True
+    col_sw.hide_render = True
+    col_ceil.hide_render = False
+    sc.camera = cp_o
+    sc.render.resolution_x = 512
+    sc.render.resolution_y = 256
+    t0 = time.time()
+    print(f"[demo_hq:pano] Rendering {n_frames} frames @ 512x256 (s={samples})...", flush=True)
+    for i, fr in enumerate(frames):
+        cp_o.location = (float(fr["x"]), float(fr["y"]), float(fr["z"]))
+        cp_o.rotation_euler = (math.pi * 0.5, 0.0, float(fr["yaw"]) - math.pi * 0.5)
+        sc.render.filepath = str(demo_dir / f"pano_{i:04d}.jpg")
+        bpy.ops.render.render(write_still=True)
+        if (i + 1) % 240 == 0 or i == n_frames - 1:
+            print(f"[demo_hq:pano] {i + 1}/{n_frames} in {time.time() - t0:.1f}s", flush=True)
+
+    # --- Pass 2: Fixed Top-Down Cutaway (480x270) ---
+    col_jb.hide_render = False
+    col_sw.hide_render = False
+    col_ceil.hide_render = True
+    sc.camera = ct_o
+    sc.render.resolution_x = w_d
+    sc.render.resolution_y = h_d
+    trail_xy: list[tuple[float, float]] = []
+    last_rib: tuple[float, float] | None = None
+    t0 = time.time()
+    print(f"[demo_hq:topdown] Rendering {n_frames} frames @ {w_d}x{h_d} (s={samples})...", flush=True)
+    for i, fr in enumerate(frames):
+        fx_pos, fy_pos = float(fr["x"]), float(fr["y"])
+        yaw = float(fr["yaw"])
+        jb_root.location = (fx_pos, fy_pos, 0.0)
+        jb_root.rotation_euler = (0.0, 0.0, yaw)
+        wl_obj.rotation_euler = (0.0, float(fr["wheel_l"]), 0.0)
+        wr_obj.rotation_euler = (0.0, float(fr["wheel_r"]), 0.0)
+        if last_rib is None or i == n_frames - 1 or math.hypot(fx_pos - last_rib[0], fy_pos - last_rib[1]) >= 0.05:
+            trail_xy.append((fx_pos, fy_pos))
+            last_rib = (fx_pos, fy_pos)
+            update_ribbon_geometry(ribbon_obj, trail_xy, 0.075, 0.006)
+        sc.render.filepath = str(demo_dir / f"topdown_{i:04d}.jpg")
+        bpy.ops.render.render(write_still=True)
+        if (i + 1) % 240 == 0 or i == n_frames - 1:
+            print(f"[demo_hq:topdown] {i + 1}/{n_frames} in {time.time() - t0:.1f}s", flush=True)
+
+    # --- Pass 3: Front-Left 30deg JetBot View (480x270) ---
+    # Pre-compute all unobstructed camera spots with ONE depsgraph fetch
+    col_jb.hide_render = True
+    col_sw.hide_render = True
+    col_ceil.hide_render = False
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    fl_poses: list[tuple[Vector, Vector]] = []
+    nom_dist = 0.72
+    for fr in frames:
+        fx_pos, fy_pos = float(fr["x"]), float(fr["y"])
+        yaw = float(fr["yaw"])
+        tgt_fl = Vector((fx_pos, fy_pos, 0.175))
+        ang_fl = yaw + math.radians(30.0)
+        cam_nom = Vector((
+            fx_pos + math.cos(ang_fl) * nom_dist,
+            fy_pos + math.sin(ang_fl) * nom_dist,
+            0.39,
+        ))
+        ray_v = cam_nom - tgt_fl
+        ray_len = ray_v.length
+        hit, hit_loc, _nrm, _idx, _obj, _m = sc.ray_cast(depsgraph, tgt_fl, ray_v.normalized(), distance=ray_len)
+        if hit:
+            d_hit = (hit_loc - tgt_fl).length
+            safe_frac = max(0.32, d_hit - 0.10) / max(ray_len, 1e-6)
+            cam_fl = tgt_fl + ray_v * min(1.0, safe_frac)
+            cam_fl.z = max(0.30, cam_fl.z)
+        else:
+            cam_fl = cam_nom
+        cam_fl.x = max(0.16, min(ROOM_W - 0.16, cam_fl.x))
+        cam_fl.y = max(0.16, min(ROOM_D - 0.16, cam_fl.y))
+        fl_poses.append((cam_fl, tgt_fl))
+
+    col_jb.hide_render = False
+    col_sw.hide_render = False
+    col_ceil.hide_render = False
+    sc.camera = cf_o
+    sc.render.resolution_x = w_d
+    sc.render.resolution_y = h_d
+    trail_xy = []
+    last_rib = None
+    t0 = time.time()
+    print(f"[demo_hq:frontleft] Rendering {n_frames} frames @ {w_d}x{h_d} (s={samples})...", flush=True)
+    for i, fr in enumerate(frames):
+        fx_pos, fy_pos = float(fr["x"]), float(fr["y"])
+        yaw = float(fr["yaw"])
+        jb_root.location = (fx_pos, fy_pos, 0.0)
+        jb_root.rotation_euler = (0.0, 0.0, yaw)
+        wl_obj.rotation_euler = (0.0, float(fr["wheel_l"]), 0.0)
+        wr_obj.rotation_euler = (0.0, float(fr["wheel_r"]), 0.0)
+        if last_rib is None or i == n_frames - 1 or math.hypot(fx_pos - last_rib[0], fy_pos - last_rib[1]) >= 0.05:
+            trail_xy.append((fx_pos, fy_pos))
+            last_rib = (fx_pos, fy_pos)
+            update_ribbon_geometry(ribbon_obj, trail_xy, 0.075, 0.006)
+        cam_fl, tgt_fl = fl_poses[i]
+        cf_o.matrix_world = look_matrix(cam_fl, tgt_fl)
+        sc.render.filepath = str(demo_dir / f"frontleft_{i:04d}.jpg")
+        bpy.ops.render.render(write_still=True)
+        if (i + 1) % 240 == 0 or i == n_frames - 1:
+            print(f"[demo_hq:frontleft] {i + 1}/{n_frames} in {time.time() - t0:.1f}s", flush=True)
+
+
 def main() -> int:
     args = parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -1367,6 +1548,9 @@ def main() -> int:
 
     if args.mode == "demo_capture":
         render_demo_capture(args.out_dir, args.samples_showcase)
+
+    if args.mode == "demo_capture_hq":
+        render_demo_capture_hq(args.out_dir, args.samples_showcase)
 
     return 0
 
