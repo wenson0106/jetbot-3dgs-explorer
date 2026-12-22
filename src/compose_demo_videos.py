@@ -137,8 +137,9 @@ def compose_hq_streaming(data_dir: Path, out_dir: Path, fps: int, crf: int) -> i
 
             c1x[ry1 : ry1 + rh, rx : rx + rw] = cv2.resize(it_ov, (rw, rh), interpolation=cv2.INTER_LINEAR)
             cv2.rectangle(c1x, (rx, ry1), (rx + rw - 1, ry1 + rh - 1), (65, 78, 95), 1)
-            cv2.putText(c1x, f"TOP-DOWN + 2D LIDAR ({cov_frames[i]['coverage_pct']:.0f}%)", (rx + 8, ry1 - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (125, 225, 255), 1, cv2.LINE_AA)
+            phase_lbl = "EXPLORE" if cov_frames[i].get("phase") == "frontier_explore" else "SWEEP"
+            cv2.putText(c1x, f"TOP-DOWN + 2D LIDAR ({phase_lbl} {cov_frames[i]['coverage_pct']:.0f}%)", (rx + 8, ry1 - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.46, (125, 225, 255), 1, cv2.LINE_AA)
 
             c1x[ry2 : ry2 + rh, rx : rx + rw] = cv2.resize(ifl, (rw, rh), interpolation=cv2.INTER_LINEAR)
             cv2.rectangle(c1x, (rx, ry2), (rx + rw - 1, ry2 + rh - 1), (65, 78, 95), 1)

@@ -117,7 +117,7 @@
     <!-- TAB 1: YouTube-style Data Collection Video -->
     <section id="pane-t1" class="tab-pane active">
       <div id="playerBox">
-        <video id="vidCapture" src="/api/video/capture_1x_composite?v=2" playsinline preload="auto"></video>
+        <video id="vidCapture" src="/api/video/capture_1x_composite?v=3" playsinline preload="auto"></video>
         <div id="ytControls">
           <input id="ytSeek" type="range" min="0" max="60" step="0.02" value="0" />
           <div class="yt-row">
@@ -184,8 +184,9 @@
   let meta = null;
   let mmImg = null;
   let navFree = null;
+  let obsGrid = null;
   let gridW = 0, gridH = 0, gridRes = 0.05;
-  let obsBoxes = [];
+  let gridOrigin = [0, 0];
 
   let cam = { pos: [0.65, 3.35, 0.28], yaw: -0.49, pitch: 0.12, fov: 78, scaleMult: 1.0 };
   let vel = { x: 0, y: 0, yaw: 0 };
@@ -250,8 +251,8 @@
     else playerBox.requestFullscreen?.().catch(() => {});
   });
 
-  // --- 2D Occupancy Sliding Collision + Live 2D LiDAR Rays ---
-  function decodeNavFree(b64) {
+  // --- 3DGS-Derived Occupancy Sliding Collision + Live 2D Ray-Casting ---
+  function decodeGrid(b64) {
     const raw = atob(b64);
     const out = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
@@ -259,8 +260,8 @@
   }
   function isFreeXY(x, y) {
     if (!navFree || gridW <= 0 || gridH <= 0) return true;
-    const gx = Math.floor(x / gridRes);
-    const gy = Math.floor(y / gridRes);
+    const gx = Math.floor((x - gridOrigin[0]) / gridRes);
+    const gy = Math.floor((y - gridOrigin[1]) / gridRes);
     if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return false;
     return navFree[gy * gridW + gx] > 0;
   }
@@ -281,20 +282,20 @@
     cam.pos[1] = cy;
   }
 
-  function castSingleRay(ox, oy, ang, maxRange = 4.5) {
+  function castGridRay(ox, oy, ang, maxRange = 4.5) {
+    if (!obsGrid || gridW <= 0 || gridH <= 0) return [ox, oy];
     const dx = Math.cos(ang), dy = Math.sin(ang);
-    let best = maxRange;
-    for (let i = 0; i < obsBoxes.length; i++) {
-      const [x0, y0, x1, y1] = obsBoxes[i];
-      const tx1 = Math.abs(dx) > 1e-9 ? (x0 - ox) / dx : (ox >= x0 && ox <= x1 ? -Infinity : Infinity);
-      const tx2 = Math.abs(dx) > 1e-9 ? (x1 - ox) / dx : (ox >= x0 && ox <= x1 ? Infinity : -Infinity);
-      const ty1 = Math.abs(dy) > 1e-9 ? (y0 - oy) / dy : (oy >= y0 && oy <= y1 ? -Infinity : Infinity);
-      const ty2 = Math.abs(dy) > 1e-9 ? (y1 - oy) / dy : (oy >= y0 && oy <= y1 ? Infinity : -Infinity);
-      const tEnter = Math.max(Math.min(tx1, tx2), Math.min(ty1, ty2));
-      const tExit = Math.min(Math.max(tx1, tx2), Math.max(ty1, ty2));
-      if (tExit >= Math.max(tEnter, 0) && tEnter >= 0 && tEnter < best) best = tEnter;
+    const step = gridRes * 0.45;
+    for (let t = 0.05; t <= maxRange; t += step) {
+      const rx = ox + dx * t;
+      const ry = oy + dy * t;
+      const gx = Math.floor((rx - gridOrigin[0]) / gridRes);
+      const gy = Math.floor((ry - gridOrigin[1]) / gridRes);
+      if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH || obsGrid[gy * gridW + gx] > 0) {
+        return [rx, ry];
+      }
     }
-    return [ox + dx * best, oy + dy * best];
+    return [ox + dx * maxRange, oy + dy * maxRange];
   }
 
   function drawLidarMinimap() {
@@ -302,17 +303,20 @@
     const cw = lidarCanvas.width, ch = lidarCanvas.height;
     lidarCtx.clearRect(0, 0, cw, ch);
     lidarCtx.drawImage(mmImg, 0, 0, cw, ch);
-    const w2p = (wx, wy) => [(wx / meta.room_w) * cw, ch - (wy / meta.room_d) * ch];
+    const w2p = (wx, wy) => [
+      ((wx - gridOrigin[0]) / meta.room_w) * cw,
+      ch - ((wy - gridOrigin[1]) / meta.room_d) * ch,
+    ];
     const [jx, jy] = w2p(cam.pos[0], cam.pos[1]);
 
-    if (obsBoxes.length) {
+    if (obsGrid) {
       lidarCtx.strokeStyle = "rgba(248, 113, 113, 0.34)";
       lidarCtx.lineWidth = 1;
       lidarCtx.fillStyle = "rgba(248, 113, 113, 0.85)";
       const nRays = 48;
       for (let i = 0; i < nRays; i++) {
         const ang = cam.yaw + (i / nRays) * Math.PI * 2;
-        const [hx, hy] = castSingleRay(cam.pos[0], cam.pos[1], ang);
+        const [hx, hy] = castGridRay(cam.pos[0], cam.pos[1], ang);
         const [px, py] = w2p(hx, hy);
         lidarCtx.beginPath();
         lidarCtx.moveTo(jx, jy);
@@ -403,8 +407,8 @@
     if (!meta) return;
     e.stopPropagation();
     const rect = lidarCanvas.getBoundingClientRect();
-    const wx = ((e.clientX - rect.left) / rect.width) * meta.room_w;
-    const wy = (1 - (e.clientY - rect.top) / rect.height) * meta.room_d;
+    const wx = gridOrigin[0] + ((e.clientX - rect.left) / rect.width) * meta.room_w;
+    const wy = gridOrigin[1] + (1 - (e.clientY - rect.top) / rect.height) * meta.room_d;
     vel.x = vel.y = vel.yaw = 0;
     cam.pos = [wx, wy, meta.default_cam_z];
     requestRender(false, true);
@@ -491,13 +495,9 @@
     gridW = meta.grid_w || 0;
     gridH = meta.grid_h || 0;
     gridRes = meta.grid_res || 0.05;
-    if (meta.nav_free_b64) navFree = decodeNavFree(meta.nav_free_b64);
-    obsBoxes = (meta.obstacles || []).concat([
-      [-0.05, -0.05, meta.room_w + 0.05, 0.0],
-      [-0.05, meta.room_d, meta.room_w + 0.05, meta.room_d + 0.05],
-      [-0.05, 0.0, 0.0, meta.room_d],
-      [meta.room_w, 0.0, meta.room_w + 0.05, meta.room_d],
-    ]);
+    gridOrigin = meta.grid_origin || [0, 0];
+    if (meta.nav_free_b64) navFree = decodeGrid(meta.nav_free_b64);
+    if (meta.obs_grid_b64) obsGrid = decodeGrid(meta.obs_grid_b64);
     cam.pos = [...meta.spawn.pos];
     cam.yaw = meta.spawn.yaw;
     cam.pitch = meta.spawn.pitch;

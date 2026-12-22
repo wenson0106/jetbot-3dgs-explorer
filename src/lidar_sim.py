@@ -81,6 +81,43 @@ def cast_lidar_scan(
     return angles_world, ranges, hit_xy
 
 
+class VirtualLidarSensor:
+    """Pure 2D LiDAR sensor oracle. Callers only receive range scans, never the map."""
+
+    def __init__(self, boxes: np.ndarray | None = None, default_rays: int = 108, default_range: float = 4.5) -> None:
+        self._boxes = get_wall_and_obstacle_boxes() if boxes is None else boxes
+        self.default_rays = default_rays
+        self.default_range = default_range
+
+    def scan(
+        self,
+        x: float,
+        y: float,
+        yaw: float,
+        n_rays: int | None = None,
+        max_range: float | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return cast_lidar_scan(
+            x,
+            y,
+            yaw,
+            n_rays=self.default_rays if n_rays is None else n_rays,
+            max_range=self.default_range if max_range is None else max_range,
+            boxes=self._boxes,
+        )
+
+    def is_world_collision_free(self, x: float, y: float, robot_radius: float = 0.22) -> bool:
+        """External post-hoc QA check ONLY — never called by the explorer."""
+        if x < robot_radius or x > ROOM_W - robot_radius or y < robot_radius or y > ROOM_D - robot_radius:
+            return False
+        for x0, y0, x1, y1 in self._boxes:
+            cx = min(max(x, x0), x1)
+            cy = min(max(y, y0), y1)
+            if math.hypot(x - cx, y - cy) < robot_radius - 1e-4:
+                return False
+        return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path, default=Path("/workspace/data/jetbot_sim"))

@@ -14,9 +14,9 @@ We first tried recording a real apartment with a phone to train indoor 3DGS. Pla
 
 Using a virtual robot made it easy to test the full pipeline cleanly:
 - **Exact poses** directly from Blender (no tracking drift)
-- **99.6% floor coverage** via wall-follow + back-and-forth sweeps
+- **Unknown-map exploration** using online 2D LiDAR log-odds SLAM + frontier exploration + coverage sweep (`97.0%` floor coverage, `0` collisions)
 - **360° capture** split into 6 distortion-free cubemap faces per station
-- **2D occupancy map + LiDAR ray-casting** for live wall collision in the browser
+- **3DGS-based collision** built directly by projecting trained Gaussians (`z = 0.08–0.85 m`, `opacity >= 0.5`) into a 2D occupancy grid
 
 ## Results
 
@@ -30,13 +30,11 @@ Trained on **648 cubemap views** (108 stations × 6 faces) using `gsplat` on an 
 ### Live Web App (2 Tabs)
 ![Live Web Interface](media/demo_live_ui.png)
 
-1. **Data Collection** — YouTube-style player with `0.5x–8x` speed control (`60s @ 48 fps`) showing the synced 360° camera, top-down 2D LiDAR view, and front-left 30° robot view ([`media/capture_1x_composite.mp4`](media/capture_1x_composite.mp4)).
-2. **3DGS Space** — Walk inside at JetBot eye height (`28 cm`) using `WASD` + drag to look, with a live 2D LiDAR minimap, wall collision, and a floating **Ellipsoid Scale** slider (`0.08x–1.00x`).
-
-*(Note: collision runs on the 2D occupancy map derived from the floor layout, not directly on the 3DGS ellipsoids.)*
+1. **Data Collection** — YouTube-style player with `0.5x–8x` speed control (`49s @ 48 fps`) showing the synced 360° camera, top-down online 2D LiDAR exploration/sweep view, and front-left 30° robot view ([`media/capture_1x_composite.mp4`](media/capture_1x_composite.mp4)).
+2. **3DGS Space** — Walk inside at JetBot height (`28 cm`) using `WASD` + drag to look, with a live 2D LiDAR minimap and wall collision derived directly from `splat.ply`, plus a floating **Ellipsoid Scale** slider (`0.08x–1.00x`).
 
 ### Coverage & High-Angle Limitation
-| Coverage Path (99.6%) | High-Angle Limitation (z = 2.2 m) |
+| Online LiDAR Explore + Sweep (97.0%) | High-Angle Limitation (z = 2.2 m) |
 | :---: | :---: |
 | ![Coverage Plan](media/coverage_plan.png) | ![High-Angle Limitation](media/limitation_high_angle.png) |
 

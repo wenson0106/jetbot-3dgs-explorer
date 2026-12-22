@@ -1,4 +1,4 @@
-"""Minimalist RTX 4090 3DGS + 3-Tab Demo Server (Data Collection | 3DGS | Navigation)."""
+"""Minimalist RTX 4090 3DGS Live Demo Server (collision & 2D map derived purely from splat.ply)."""
 from __future__ import annotations
 
 import argparse
@@ -16,7 +16,7 @@ from flask import Flask, Response, jsonify, request, send_file
 from gsplat.rendering import rasterization
 from plyfile import PlyData
 
-from scene_layout import GRID_RES, JETBOT_CAM_Z, OBSTACLES, PRESETS, ROOM_D, ROOM_W
+from scene_layout import JETBOT_CAM_Z, PRESETS
 
 
 def load_ply_gs(ply_path: Path, device: str) -> dict[str, torch.Tensor]:
@@ -41,6 +41,92 @@ def load_ply_gs(ply_path: Path, device: str) -> dict[str, torch.Tensor]:
     }
 
 
+def build_collision_map_from_gs(
+    gs: dict[str, torch.Tensor],
+    spawn_xy: tuple[float, float],
+    res: float = 0.05,
+    robot_radius: float = 0.22,
+    z_min: float = 0.08,
+    z_max: float = 0.85,
+    opac_thresh: float = 0.50,
+    max_scale: float = 0.25,
+    min_pts_per_cell: int = 5,
+) -> dict:
+    """Derive 2D obstacle & navigable collision grids purely from trained 3DGS ellipsoids (zero GT layout)."""
+    xyz = gs["means"].detach().cpu().numpy()
+    opac = gs["opacities"].detach().cpu().numpy()
+    max_s = gs["scales"].detach().cpu().numpy().max(axis=1)
+
+    valid_all = (opac >= opac_thresh) & (max_s < max_scale)
+    p_lo = np.percentile(xyz[valid_all, :2], 0.2, axis=0)
+    p_hi = np.percentile(xyz[valid_all, :2], 99.8, axis=0)
+    x0 = float(math.floor(p_lo[0] / res) * res)
+    y0 = float(math.floor(p_lo[1] / res) * res)
+    x1 = float(math.ceil(p_hi[0] / res) * res)
+    y1 = float(math.ceil(p_hi[1] / res) * res)
+    gw = int(round((x1 - x0) / res))
+    gh = int(round((y1 - y0) / res))
+
+    # Project robot-height solid Gaussians onto 2D grid
+    slice_mask = valid_all & (xyz[:, 2] >= z_min) & (xyz[:, 2] <= z_max)
+    pts = xyz[slice_mask]
+    gx = np.floor((pts[:, 0] - x0) / res).astype(np.int32)
+    gy = np.floor((pts[:, 1] - y0) / res).astype(np.int32)
+    inb = (gx >= 0) & (gx < gw) & (gy >= 0) & (gy < gh)
+    hist = np.zeros((gh, gw), dtype=np.int32)
+    np.add.at(hist, (gy[inb], gx[inb]), 1)
+
+    raw_obs = (hist >= min_pts_per_cell).astype(np.uint8)
+    raw_obs[0, :] = 1
+    raw_obs[-1, :] = 1
+    raw_obs[:, 0] = 1
+    raw_obs[:, -1] = 1
+
+    # Close small shell gaps & flood-fill reachable free space from spawn to seal hollow furniture interiors
+    kc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    closed_obs = cv2.morphologyEx(raw_obs, cv2.MORPH_CLOSE, kc)
+    free0 = (1 - closed_obs).astype(np.uint8)
+    sx = max(0, min(gw - 1, int(math.floor((spawn_xy[0] - x0) / res))))
+    sy = max(0, min(gh - 1, int(math.floor((spawn_xy[1] - y0) / res))))
+    num, lbl = cv2.connectedComponents(free0, connectivity=4)
+    target_lbl = int(lbl[sy, sx])
+    if target_lbl == 0 and num > 1:
+        ys, xs = np.where(free0 > 0)
+        di = int(np.argmin((xs - sx) ** 2 + (ys - sy) ** 2))
+        target_lbl = int(lbl[ys[di], xs[di]])
+    reach_free = (lbl == target_lbl).astype(np.uint8)
+    solid_obs = (1 - reach_free).astype(np.uint8)
+
+    # Inflate 3DGS obstacles by robot radius for safe collision sliding
+    rad_px = int(math.ceil(robot_radius / res))
+    k_rad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rad_px + 1, 2 * rad_px + 1))
+    nav_raw = (1 - cv2.dilate(solid_obs, k_rad)).astype(np.uint8)
+    num2, lbl2 = cv2.connectedComponents(nav_raw, connectivity=4)
+    t_lbl2 = int(lbl2[sy, sx])
+    if t_lbl2 == 0 and num2 > 1:
+        ys, xs = np.where(nav_raw > 0)
+        di = int(np.argmin((xs - sx) ** 2 + (ys - sy) ** 2))
+        t_lbl2 = int(lbl2[ys[di], xs[di]])
+    nav_free = (lbl2 == t_lbl2).astype(np.uint8)
+
+    # Also store thin boundary surface mask for crisp LiDAR ray-casting + minimap contours
+    surface_obs = (raw_obs | solid_obs).astype(np.uint8)
+    return {
+        "origin_xy": (round(x0, 4), round(y0, 4)),
+        "grid_res": res,
+        "grid_w": gw,
+        "grid_h": gh,
+        "room_w": round(gw * res, 4),
+        "room_d": round(gh * res, 4),
+        "reach_free": reach_free,
+        "nav_free": nav_free,
+        "solid_obs": solid_obs,
+        "raw_obs": raw_obs,
+        "surface_obs": surface_obs,
+        "slice_gaussians": int(slice_mask.sum()),
+    }
+
+
 def jetbot_pose_to_w2c(pos: list[float], yaw: float, pitch: float) -> np.ndarray:
     cp, sp = math.cos(pitch), math.sin(pitch)
     cy, sy = math.cos(yaw), math.sin(yaw)
@@ -59,23 +145,22 @@ def jetbot_pose_to_w2c(pos: list[float], yaw: float, pitch: float) -> np.ndarray
     return np.linalg.inv(c2w).astype(np.float32)
 
 
-def make_minimap_png_b64(nav_free: np.ndarray, anim_frames: list[dict]) -> str:
+def make_minimap_png_b64(reach_free: np.ndarray, nav_free: np.ndarray, solid_obs: np.ndarray, raw_obs: np.ndarray) -> str:
     scale = 4
-    gh, gw = nav_free.shape
+    gh, gw = solid_obs.shape
     w, h = gw * scale, gh * scale
-    canvas = np.full((h, w, 3), (28, 26, 24), dtype=np.uint8)
+    canvas = np.full((h, w, 3), (24, 24, 28), dtype=np.uint8)
+    reach_u = cv2.resize(reach_free, (w, h), interpolation=cv2.INTER_NEAREST)
     nav_u = cv2.resize(nav_free, (w, h), interpolation=cv2.INTER_NEAREST)
-    canvas[nav_u > 0] = (54, 52, 48)
-    for x0, y0, x1, y1, _z0, _z1, _n, cat in OBSTACLES:
-        p0 = (int(round(x0 / GRID_RES * scale)), int(round(y0 / GRID_RES * scale)))
-        p1 = (int(round(x1 / GRID_RES * scale)), int(round(y1 / GRID_RES * scale)))
-        cv2.rectangle(canvas, p0, p1, (20, 20, 24) if cat == "wall" else (84, 72, 58), -1)
-        cv2.rectangle(canvas, p0, p1, (140, 134, 126), 1)
-    for i in range(1, len(anim_frames)):
-        f0, f1 = anim_frames[i - 1], anim_frames[i]
-        p0 = (int(round(f0["x"] / GRID_RES * scale)), int(round(f0["y"] / GRID_RES * scale)))
-        p1 = (int(round(f1["x"] / GRID_RES * scale)), int(round(f1["y"] / GRID_RES * scale)))
-        cv2.line(canvas, p0, p1, (96, 132, 82), 1, cv2.LINE_AA)
+    obs_u = cv2.resize(solid_obs, (w, h), interpolation=cv2.INTER_NEAREST)
+    edge_u = cv2.resize(raw_obs, (w, h), interpolation=cv2.INTER_NEAREST)
+
+    canvas[reach_u > 0] = (46, 48, 52)
+    canvas[nav_u > 0] = (62, 66, 70)
+    canvas[obs_u > 0] = (34, 30, 28)
+    # Crisp light rim directly from high-opacity 3DGS surface cells
+    canvas[edge_u > 0] = (142, 148, 158)
+
     canvas = np.flipud(canvas).copy()
     ok, buf = cv2.imencode(".png", canvas)
     if not ok:
@@ -87,42 +172,50 @@ def create_app(data_dir: Path) -> Flask:
     device = "cuda"
     splat_path = data_dir / "gs_model" / "splat.ply"
     metrics_path = data_dir / "gs_model" / "metrics.json"
-    occ = np.load(data_dir / "occupancy_grid.npz")
-    nav_free = occ["nav_free"]
-    gh, gw = nav_free.shape
-    cov = json.loads((data_dir / "coverage_path.json").read_text(encoding="utf-8"))
-    occ_meta = json.loads((data_dir / "occupancy_meta.json").read_text(encoding="utf-8"))
     metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
-    timeline_path = data_dir / "demo_timeline.json"
-    demo_timeline = json.loads(timeline_path.read_text(encoding="utf-8")) if timeline_path.exists() else None
 
     print(f"[jetbot_viewer] Loading {splat_path}...", flush=True)
     gs = load_ply_gs(splat_path, device)
     n_gs = int(gs["means"].shape[0])
-    minimap_b64 = make_minimap_png_b64(nav_free, cov["anim_frames"])
-    nav_free_b64 = base64.b64encode(nav_free.astype(np.uint8).tobytes()).decode("ascii")
 
-    # Compact obstacle AABBs for 60fps browser 2D LiDAR ray-casting
-    obs_boxes = [[x0, y0, x1, y1] for x0, y0, x1, y1, _z0, _z1, _n, _c in OBSTACLES]
+    spawn_pos = list(PRESETS[0]["pos"])
     spawn = {
-        "pos": PRESETS[0]["pos"],
+        "pos": spawn_pos,
         "yaw": round(math.radians(PRESETS[0]["yaw_deg"]), 5),
         "pitch": round(math.radians(PRESETS[0]["pitch_deg"]), 5),
     }
 
+    # Build collision & 2D LiDAR minimap STRICTLY from splat.ply Gaussians
+    gs_map = build_collision_map_from_gs(gs, spawn_xy=(spawn_pos[0], spawn_pos[1]))
+    x0, y0 = gs_map["origin_xy"]
+    res = gs_map["grid_res"]
+    gw, gh = gs_map["grid_w"], gs_map["grid_h"]
+    nav_free = gs_map["nav_free"]
+    solid_obs = gs_map["solid_obs"]
+
+    print(
+        f"[jetbot_viewer] 3DGS collision map ready: {gw}x{gh} @ {res:.2f}m | "
+        f"origin=({x0:.2f},{y0:.2f}) | slice_gs={gs_map['slice_gaussians']} | nav_cells={int(nav_free.sum())}",
+        flush=True,
+    )
+
+    minimap_b64 = make_minimap_png_b64(gs_map["reach_free"], nav_free, solid_obs, gs_map["raw_obs"])
+    nav_free_b64 = base64.b64encode(nav_free.astype(np.uint8).tobytes()).decode("ascii")
+    obs_grid_b64 = base64.b64encode(solid_obs.astype(np.uint8).tobytes()).decode("ascii")
+
     def is_free_xy(x: float, y: float) -> bool:
-        gx = int(math.floor(x / GRID_RES))
-        gy = int(math.floor(y / GRID_RES))
+        gx = int(math.floor((x - x0) / res))
+        gy = int(math.floor((y - y0) / res))
         return 0 <= gx < gw and 0 <= gy < gh and bool(nav_free[gy, gx])
 
     def nearest_free_xy(x: float, y: float) -> tuple[float, float]:
-        gx = max(0, min(gw - 1, int(math.floor(x / GRID_RES))))
-        gy = max(0, min(gh - 1, int(math.floor(y / GRID_RES))))
+        gx = max(0, min(gw - 1, int(math.floor((x - x0) / res))))
+        gy = max(0, min(gh - 1, int(math.floor((y - y0) / res))))
         if nav_free[gy, gx]:
             return x, y
         ys, xs = np.where(nav_free > 0)
         di = int(np.argmin((xs - gx) ** 2 + (ys - gy) ** 2))
-        return float((xs[di] + 0.5) * GRID_RES), float((ys[di] + 0.5) * GRID_RES)
+        return float(x0 + (xs[di] + 0.5) * res), float(y0 + (ys[di] + 0.5) * res)
 
     def slide_collision(pos: list[float], prev_pos: list[float] | None) -> tuple[list[float], bool]:
         x, y, z = float(pos[0]), float(pos[1]), float(pos[2])
@@ -145,7 +238,7 @@ def create_app(data_dir: Path) -> Flask:
         return [nx, ny, zc], True
 
     render_lock = threading.Lock()
-    ui_html = Path(__file__).resolve().parent / "viewer_ui.html"
+    ui_html = Path(__file__).resolve().parent / "jetbot_viewer_ui.html"
     vid_dir = data_dir / "demo_videos"
     video_map = {
         "capture_360": vid_dir / "capture_360.mp4",
@@ -167,18 +260,18 @@ def create_app(data_dir: Path) -> Flask:
         return jsonify({
             "gaussians": n_gs,
             "metrics": metrics,
-            "room_w": ROOM_W,
-            "room_d": ROOM_D,
-            "occupancy_meta": occ_meta,
+            "collision_source": "3dgs_splat_ply",
+            "grid_origin": [x0, y0],
             "grid_w": gw,
             "grid_h": gh,
-            "grid_res": GRID_RES,
+            "grid_res": res,
+            "room_w": gs_map["room_w"],
+            "room_d": gs_map["room_d"],
             "nav_free_b64": nav_free_b64,
-            "obstacles": obs_boxes,
+            "obs_grid_b64": obs_grid_b64,
             "spawn": spawn,
             "default_cam_z": JETBOT_CAM_Z,
             "minimap_png_b64": minimap_b64,
-            "demo_timeline": demo_timeline,
         })
 
     @app.post("/api/render")
