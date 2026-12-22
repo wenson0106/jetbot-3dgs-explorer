@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JetBot 3DGS</title>
+  <style>
+    :root {
+      --bg: #080c12;
+      --surface: #0f1621;
+      --panel: rgba(15, 22, 33, 0.90);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --warn: #f87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+    }
+    #app { width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+
+    /* Top Nav */
+    header {
+      height: 50px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 20px; background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; color: #f8fafc; }
+    .tabs { display: flex; gap: 6px; }
+    .tab-btn {
+      background: transparent; color: var(--muted);
+      border: 1px solid transparent; border-radius: 7px;
+      padding: 6px 14px; font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: all 120ms ease;
+    }
+    .tab-btn:hover { color: var(--text); background: rgba(148,163,184,0.08); }
+    .tab-btn.active { color: #f8fafc; background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.55); }
+
+    main { flex: 1; position: relative; min-height: 0; }
+    .tab-pane { position: absolute; inset: 0; display: none; }
+    .tab-pane.active { display: flex; flex-direction: column; }
+
+    .card {
+      position: relative; background: #04070c; border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+    }
+    .card-label {
+      position: absolute; top: 10px; left: 10px; z-index: 4;
+      padding: 4px 9px; border-radius: 5px; font-size: 11px; font-weight: 600;
+      background: rgba(8, 12, 18, 0.78); border: 1px solid var(--border);
+      letter-spacing: 0.3px; color: #f1f5f9; pointer-events: none;
+    }
+    video, img.live-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    img.live-img.fill { object-fit: fill; }
+
+    .controls-bar {
+      height: 52px; flex-shrink: 0; padding: 0 20px;
+      display: flex; align-items: center; gap: 14px;
+      background: var(--surface); border-top: 1px solid var(--border);
+    }
+    button.ctrl {
+      background: rgba(30, 41, 59, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    button.ctrl:hover { background: rgba(51, 65, 85, 0.95); }
+    button.ctrl.active { background: rgba(56, 189, 248, 0.22); border-color: var(--accent); color: #fff; }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.9); border: 1px solid var(--border); color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .pill.warn { color: var(--warn); border-color: rgba(248, 113, 113, 0.55); }
+    .pill.ok { color: var(--green); border-color: rgba(74, 222, 128, 0.45); }
+    .muted { color: var(--muted); font-size: 12px; }
+
+    /* Tab 1: Data Collection (1 Left + 2 Right) */
+    .grid-t1 {
+      flex: 1; min-height: 0; padding: 14px; display: grid; gap: 14px;
+      grid-template-columns: 1.55fr 1fr; grid-template-rows: 1fr 1fr;
+    }
+    .grid-t1 .left-span { grid-row: 1 / 3; }
+
+    /* Tab 2: 3DGS (50/50 split) */
+    .grid-t2 {
+      flex: 1; min-height: 0; padding: 14px; display: grid; gap: 14px;
+      grid-template-columns: 1fr 1fr;
+    }
+    .drag-surface { cursor: grab; width: 100%; height: 100%; position: relative; }
+    .drag-surface.dragging { cursor: grabbing; }
+
+    /* Tab 3: Navigation */
+    .nav-wrap { flex: 1; min-height: 0; position: relative; background: #03060c; }
+    #navStage { position: absolute; inset: 0; cursor: grab; display: flex; align-items: center; justify-content: center; }
+    #navStage.dragging { cursor: grabbing; }
+    #navImg { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+    #lidarBox {
+      position: absolute; top: 14px; right: 14px; z-index: 8;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 7px; backdrop-filter: blur(8px);
+    }
+    #lidarTitle { font-size: 11px; color: var(--accent); font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; }
+    #lidarCanvas { width: 210px; height: 171px; border-radius: 6px; display: block; cursor: crosshair; border: 1px solid rgba(148,163,184,0.2); }
+  </style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">JetBot 3DGS</div>
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="t1">1. Data Collection</button>
+      <button class="tab-btn" data-tab="t2">2. 3DGS</button>
+      <button class="tab-btn" data-tab="t3">3. Navigation</button>
+    </nav>
+    <div id="topStatus" class="muted">Ready</div>
+  </header>
+
+  <main>
+    <!-- TAB 1: Data Collection (1 Left + 2 Right) -->
+    <section id="pane-t1" class="tab-pane active">
+      <div class="grid-t1">
+        <div class="card left-span">
+          <div class="card-label">360° Camera</div>
+          <video id="vidCap360" src="/api/video/capture_360" playsinline muted preload="auto"></video>
+        </div>
+        <div class="card">
+          <div class="card-label">Top-Down Coverage + 2D LiDAR</div>
+          <video id="vidCapTop" src="/api/video/capture_topdown" playsinline muted preload="auto"></video>
+        </div>
+        <div class="card">
+          <div class="card-label">JetBot View (30° Front-Left)</div>
+          <video id="vidCapFL" src="/api/video/capture_frontleft" playsinline muted preload="auto"></video>
+        </div>
+      </div>
+      <div class="controls-bar">
+        <button id="btnT1Play" class="ctrl">Play</button>
+        <input id="t1Seek" type="range" min="0" max="16" step="0.04" value="0" style="flex:1;" />
+        <span id="t1Time" class="muted" style="width:74px; text-align:right; font-variant-numeric:tabular-nums;">0.0 / 16.0s</span>
+        <span id="t1Speed" class="pill">Fast 3.4x</span>
+      </div>
+    </section>
+
+    <!-- TAB 2: 3DGS (Full 360° video vs Interactive 3DGS + Ellipsoid Scale Slider) -->
+    <section id="pane-t2" class="tab-pane">
+      <div class="grid-t2">
+        <div class="card">
+          <div class="card-label">Full 360° Capture</div>
+          <video id="vidFull360" src="/api/video/full_360" playsinline muted loop preload="auto" controls></video>
+        </div>
+        <div class="card">
+          <div class="card-label">Trained 3DGS Space (Drag to Look)</div>
+          <div id="gsStage" class="drag-surface">
+            <img id="gsImg" class="live-img" alt="3DGS Space" />
+          </div>
+        </div>
+      </div>
+      <div class="controls-bar">
+        <span style="font-weight:600; font-size:12px;">Ellipsoid Scale</span>
+        <input id="ellipsoidSlider" type="range" min="0.08" max="1.00" step="0.02" value="1.00" style="flex:1; max-width:460px;" />
+        <span id="ellipsoidVal" class="pill">1.00x</span>
+        <span class="muted" style="margin-left:auto;">Drag right view to look · Scroll to zoom</span>
+      </div>
+    </section>
+
+    <!-- TAB 3: Navigation (Fixed JetBot height + 2D collision + live LiDAR minimap) -->
+    <section id="pane-t3" class="tab-pane">
+      <div class="nav-wrap">
+        <div id="navStage">
+          <img id="navImg" alt="JetBot Navigation View" />
+        </div>
+        <div id="lidarBox">
+          <div id="lidarTitle"><span>2D LiDAR Map</span><span class="muted">Click to move</span></div>
+          <canvas id="lidarCanvas" width="210" height="171"></canvas>
+        </div>
+      </div>
+      <div class="controls-bar">
+        <button id="btnNavWalk" class="ctrl active">Walk (WASD)</button>
+        <button id="btnNavDrive" class="ctrl">Drive (W/S · A/D)</button>
+        <span id="collisionPill" class="pill ok">Clear</span>
+        <button id="btnNavReset" class="ctrl">Reset</button>
+        <span class="muted" style="margin-left:auto;">JetBot Eye Height (28 cm) · Drag to look · Wall collision ON</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  // --- Tabs ---
+  let activeTab = "t1";
+  const tabBtns = document.querySelectorAll(".tab-btn");
+  const panes = { t1: document.getElementById("pane-t1"), t2: document.getElementById("pane-t2"), t3: document.getElementById("pane-t3") };
+  const topStatus = document.getElementById("topStatus");
+
+  const vidCap360 = document.getElementById("vidCap360");
+  const vidCapTop = document.getElementById("vidCapTop");
+  const vidCapFL = document.getElementById("vidCapFL");
+  const vidFull360 = document.getElementById("vidFull360");
+  const t1Vids = [vidCap360, vidCapTop, vidCapFL];
+
+  const btnT1Play = document.getElementById("btnT1Play");
+  const t1Seek = document.getElementById("t1Seek");
+  const t1Time = document.getElementById("t1Time");
+  const t1Speed = document.getElementById("t1Speed");
+
+  const gsStage = document.getElementById("gsStage");
+  const gsImg = document.getElementById("gsImg");
+  const ellipsoidSlider = document.getElementById("ellipsoidSlider");
+  const ellipsoidVal = document.getElementById("ellipsoidVal");
+
+  const navStage = document.getElementById("navStage");
+  const navImg = document.getElementById("navImg");
+  const lidarCanvas = document.getElementById("lidarCanvas");
+  const lidarCtx = lidarCanvas.getContext("2d");
+  const btnNavWalk = document.getElementById("btnNavWalk");
+  const btnNavDrive = document.getElementById("btnNavDrive");
+  const collisionPill = document.getElementById("collisionPill");
+  const btnNavReset = document.getElementById("btnNavReset");
+
+  let meta = null;
+  let mmImg = null;
+  let navFree = null;
+  let gridW = 0, gridH = 0, gridRes = 0.05;
+  let obsBoxes = [];
+  let timelineFrames = [];
+
+  // Shared camera poses (Tab 2 & Tab 3 independent)
+  let gsCam = { pos: [0.65, 3.35, 0.28], yaw: -0.49, pitch: 0.12, fov: 78, scaleMult: 1.0 };
+  let navCam = { pos: [0.65, 3.35, 0.28], yaw: -0.49, pitch: 0.12, fov: 78 };
+  let vel = { x: 0, y: 0, yaw: 0 };
+  let navMode = "walk"; // "walk" | "drive"
+  let navBlocked = false;
+
+  let renderInFlight = false;
+  let renderDirty = false;
+  let prevUrls = { t2: null, t3: null };
+  let settleTimer = null;
+
+  function switchTab(t) {
+    activeTab = t;
+    tabBtns.forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+    Object.entries(panes).forEach(([k, el]) => el.classList.toggle("active", k === t));
+
+    if (t === "t1") {
+      vidFull360.pause();
+      topStatus.textContent = "Data Collection";
+    } else if (t === "t2") {
+      pauseT1();
+      vidFull360.play().catch(() => {});
+      topStatus.textContent = meta ? `${meta.gaussians.toLocaleString()} Gaussians` : "3DGS";
+      requestRender("t2", false);
+    } else if (t === "t3") {
+      pauseT1();
+      vidFull360.pause();
+      topStatus.textContent = "Navigation · 28 cm";
+      drawLidarMinimap();
+      requestRender("t3", false);
+    }
+  }
+  tabBtns.forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  // --- Tab 1 Synced Playback ---
+  let t1Playing = false;
+  function playT1() {
+    t1Playing = true;
+    btnT1Play.textContent = "Pause";
+    btnT1Play.classList.add("active");
+    t1Vids.forEach(v => v.play().catch(() => {}));
+  }
+  function pauseT1() {
+    t1Playing = false;
+    btnT1Play.textContent = "Play";
+    btnT1Play.classList.remove("active");
+    t1Vids.forEach(v => v.pause());
+  }
+  btnT1Play.addEventListener("click", () => (t1Playing ? pauseT1() : playT1()));
+  t1Seek.addEventListener("input", () => {
+    const t = parseFloat(t1Seek.value);
+    t1Vids.forEach(v => { try { v.currentTime = t; } catch (_) {} });
+    updateT1Hud(t);
+  });
+  vidCap360.addEventListener("ended", () => { pauseT1(); });
+
+  function updateT1Hud(t) {
+    const dur = vidCap360.duration && Number.isFinite(vidCap360.duration) ? vidCap360.duration : 16.0;
+    t1Seek.max = dur.toFixed(2);
+    t1Seek.value = Math.min(dur, t).toFixed(2);
+    t1Time.textContent = `${t.toFixed(1)} / ${dur.toFixed(1)}s`;
+    if (timelineFrames.length) {
+      const idx = Math.min(timelineFrames.length - 1, Math.max(0, Math.round(t * 24)));
+      t1Speed.textContent = timelineFrames[idx].label;
+    }
+  }
+  function syncT1Loop() {
+    if (activeTab === "t1") {
+      const t = vidCap360.currentTime || 0;
+      updateT1Hud(t);
+      if (t1Playing) {
+        [vidCapTop, vidCapFL].forEach(v => {
+          if (Math.abs((v.currentTime || 0) - t) > 0.10) {
+            try { v.currentTime = t; } catch (_) {}
+          }
+        });
+      }
+    }
+    requestAnimationFrame(syncT1Loop);
+  }
+  requestAnimationFrame(syncT1Loop);
+
+  // --- Collision + 2D LiDAR Ray-Cast ---
+  function decodeNavFree(b64) {
+    const raw = atob(b64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function isFreeXY(x, y) {
+    if (!navFree || gridW <= 0 || gridH <= 0) return true;
+    const gx = Math.floor(x / gridRes);
+    const gy = Math.floor(y / gridRes);
+    if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return false;
+    return navFree[gy * gridW + gx] > 0;
+  }
+  function moveWithSlidingCollision(dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1e-6) return false;
+    const steps = Math.max(1, Math.ceil(dist / 0.02));
+    const sx = dx / steps, sy = dy / steps;
+    let cx = navCam.pos[0], cy = navCam.pos[1], hit = false;
+    for (let i = 0; i < steps; i++) {
+      const nx = cx + sx, ny = cy + sy;
+      if (isFreeXY(nx, ny)) { cx = nx; cy = ny; }
+      else if (isFreeXY(nx, cy)) { cx = nx; hit = true; }
+      else if (isFreeXY(cx, ny)) { cy = ny; hit = true; }
+      else { hit = true; break; }
+    }
+    navCam.pos[0] = cx;
+    navCam.pos[1] = cy;
+    return hit;
+  }
+
+  function castSingleRay(ox, oy, ang, maxRange = 4.5) {
+    const dx = Math.cos(ang), dy = Math.sin(ang);
+    let best = maxRange;
+    for (let i = 0; i < obsBoxes.length; i++) {
+      const [x0, y0, x1, y1] = obsBoxes[i];
+      const tx1 = Math.abs(dx) > 1e-9 ? (x0 - ox) / dx : (ox >= x0 && ox <= x1 ? -Infinity : Infinity);
+      const tx2 = Math.abs(dx) > 1e-9 ? (x1 - ox) / dx : (ox >= x0 && ox <= x1 ? Infinity : -Infinity);
+      const ty1 = Math.abs(dy) > 1e-9 ? (y0 - oy) / dy : (oy >= y0 && oy <= y1 ? -Infinity : Infinity);
+      const ty2 = Math.abs(dy) > 1e-9 ? (y1 - oy) / dy : (oy >= y0 && oy <= y1 ? Infinity : -Infinity);
+      const tEnter = Math.max(Math.min(tx1, tx2), Math.min(ty1, ty2));
+      const tExit = Math.min(Math.max(tx1, tx2), Math.max(ty1, ty2));
+      if (tExit >= Math.max(tEnter, 0) && tEnter >= 0 && tEnter < best) {
+        best = tEnter;
+      }
+    }
+    return [ox + dx * best, oy + dy * best];
+  }
+
+  function drawLidarMinimap() {
+    if (!meta || !mmImg) return;
+    const cw = lidarCanvas.width, ch = lidarCanvas.height;
+    lidarCtx.clearRect(0, 0, cw, ch);
+    lidarCtx.drawImage(mmImg, 0, 0, cw, ch);
+
+    const w2p = (wx, wy) => [(wx / meta.room_w) * cw, ch - (wy / meta.room_d) * ch];
+    const [jx, jy] = w2p(navCam.pos[0], navCam.pos[1]);
+
+    // Live 2D LiDAR scan rays (48 rays)
+    if (obsBoxes.length) {
+      lidarCtx.strokeStyle = "rgba(248, 113, 113, 0.34)";
+      lidarCtx.lineWidth = 1;
+      lidarCtx.fillStyle = "rgba(248, 113, 113, 0.85)";
+      const nRays = 48;
+      for (let i = 0; i < nRays; i++) {
+        const ang = navCam.yaw + (i / nRays) * Math.PI * 2;
+        const [hx, hy] = castSingleRay(navCam.pos[0], navCam.pos[1], ang);
+        const [px, py] = w2p(hx, hy);
+        lidarCtx.beginPath();
+        lidarCtx.moveTo(jx, jy);
+        lidarCtx.lineTo(px, py);
+        lidarCtx.stroke();
+        lidarCtx.fillRect(px - 1, py - 1, 2, 2);
+      }
+    }
+
+    // FOV cone + JetBot dot
+    const halfFov = (navCam.fov * Math.PI / 180) * 0.5;
+    const cone = 26;
+    lidarCtx.beginPath();
+    lidarCtx.moveTo(jx, jy);
+    lidarCtx.lineTo(jx + Math.cos(navCam.yaw - halfFov) * cone, jy - Math.sin(navCam.yaw - halfFov) * cone);
+    lidarCtx.lineTo(jx + Math.cos(navCam.yaw + halfFov) * cone, jy - Math.sin(navCam.yaw + halfFov) * cone);
+    lidarCtx.closePath();
+    lidarCtx.fillStyle = "rgba(74, 222, 128, 0.30)";
+    lidarCtx.fill();
+
+    lidarCtx.beginPath();
+    lidarCtx.arc(jx, jy, 4.5, 0, Math.PI * 2);
+    lidarCtx.fillStyle = "#4ade80";
+    lidarCtx.fill();
+    lidarCtx.strokeStyle = "#fff";
+    lidarCtx.lineWidth = 1.2;
+    lidarCtx.stroke();
+  }
+
+  // --- Shared Adaptive 3DGS Renderer ---
+  async function requestRender(targetTab, isLowRes = false, isTeleport = false) {
+    if (targetTab === "t3") drawLidarMinimap();
+    if (renderInFlight) { renderDirty = true; return; }
+    renderInFlight = true;
+    renderDirty = false;
+    const c = targetTab === "t2" ? gsCam : navCam;
+    const rw = isLowRes ? 800 : 960;
+    const rh = isLowRes ? 450 : 540;
+    const payload = {
+      pos: [...c.pos],
+      prev_pos: [...c.pos],
+      yaw: c.yaw,
+      pitch: c.pitch,
+      fov: c.fov,
+      scale_mult: targetTab === "t2" ? c.scaleMult : 1.0,
+      width: rw,
+      height: rh,
+    };
+    try {
+      const resp = await fetch("/api/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const srvHit = resp.headers.get("X-Collision") === "1";
+      if (targetTab === "t3" && isTeleport && srvHit) {
+        const cp = resp.headers.get("X-Clamped-Pos");
+        if (cp) {
+          const arr = cp.split(",").map(Number);
+          if (arr.length === 3 && arr.every(Number.isFinite)) navCam.pos = arr;
+        }
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const imgEl = targetTab === "t2" ? gsImg : navImg;
+      imgEl.src = url;
+      if (prevUrls[targetTab]) URL.revokeObjectURL(prevUrls[targetTab]);
+      prevUrls[targetTab] = url;
+      if (targetTab === "t3") drawLidarMinimap();
+    } catch (_) {
+    } finally {
+      renderInFlight = false;
+      if (renderDirty && activeTab !== "t1") {
+        requestRender(activeTab, false, false);
+      }
+    }
+  }
+
+  function scheduleSharpRender(tab) {
+    if (settleTimer) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      if (activeTab === tab) requestRender(tab, false, false);
+    }, 140);
+  }
+
+  // --- Tab 2 Interactions (Ellipsoid Slider + Drag Look) ---
+  ellipsoidSlider.addEventListener("input", () => {
+    const v = parseFloat(ellipsoidSlider.value);
+    gsCam.scaleMult = v;
+    ellipsoidVal.textContent = v.toFixed(2) + "x";
+    if (activeTab === "t2") {
+      requestRender("t2", true, false);
+      scheduleSharpRender("t2");
+    }
+  });
+
+  function bindDragLook(el, tab, getCam) {
+    let down = false, lx = 0, ly = 0;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      down = true; lx = e.clientX; ly = e.clientY;
+      el.classList.add("dragging");
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!down || activeTab !== tab) return;
+      const dx = e.clientX - lx, dy = e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+      const c = getCam();
+      c.yaw -= dx * 0.0042;
+      c.pitch = Math.max(-1.05, Math.min(1.15, c.pitch - dy * 0.0042));
+      requestRender(tab, true, false);
+      scheduleSharpRender(tab);
+    });
+    window.addEventListener("pointerup", () => { down = false; el.classList.remove("dragging"); });
+    el.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const c = getCam();
+      c.fov = Math.max(45, Math.min(105, c.fov + (e.deltaY > 0 ? 3 : -3)));
+      requestRender(tab, true, false);
+      scheduleSharpRender(tab);
+    }, { passive: false });
+  }
+  bindDragLook(gsStage, "t2", () => gsCam);
+  bindDragLook(navStage, "t3", () => navCam);
+
+  // --- Tab 3 Controls & Minimap Click ---
+  lidarCanvas.addEventListener("pointerdown", (e) => {
+    if (!meta) return;
+    e.stopPropagation();
+    const rect = lidarCanvas.getBoundingClientRect();
+    const wx = ((e.clientX - rect.left) / rect.width) * meta.room_w;
+    const wy = (1 - (e.clientY - rect.top) / rect.height) * meta.room_d;
+    vel.x = vel.y = vel.yaw = 0;
+    navCam.pos = [wx, wy, meta.default_cam_z];
+    requestRender("t3", false, true);
+  });
+
+  btnNavWalk.addEventListener("click", () => {
+    navMode = "walk";
+    btnNavWalk.classList.add("active");
+    btnNavDrive.classList.remove("active");
+  });
+  btnNavDrive.addEventListener("click", () => {
+    navMode = "drive";
+    btnNavDrive.classList.add("active");
+    btnNavWalk.classList.remove("active");
+  });
+  btnNavReset.addEventListener("click", () => {
+    if (!meta) return;
+    vel.x = vel.y = vel.yaw = 0;
+    navCam.pos = [...meta.spawn.pos];
+    navCam.yaw = meta.spawn.yaw;
+    navCam.pitch = meta.spawn.pitch;
+    navBlocked = false;
+    updateCollisionPill(false);
+    requestRender("t3", false, true);
+  });
+
+  function updateCollisionPill(hit) {
+    collisionPill.textContent = hit ? "Blocked" : "Clear";
+    collisionPill.className = "pill " + (hit ? "warn" : "ok");
+  }
+
+  const keys = new Set();
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) keys.add(k);
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("blur", () => keys.clear());
+
+  let lastT = performance.now();
+  function navLoop(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+    lastT = now;
+    if (activeTab === "t3") {
+      const maxSpd = 1.05;
+      const maxTurn = 1.9;
+      let tx = 0, ty = 0, tyaw = 0;
+      const fx = Math.cos(navCam.yaw), fy = Math.sin(navCam.yaw);
+      const rx = Math.sin(navCam.yaw), ry = -Math.cos(navCam.yaw);
+      if (navMode === "walk") {
+        let f = 0, r = 0;
+        if (keys.has("w") || keys.has("arrowup")) f += 1;
+        if (keys.has("s") || keys.has("arrowdown")) f -= 1;
+        if (keys.has("d")) r += 1;
+        if (keys.has("a")) r -= 1;
+        if (keys.has("arrowleft")) tyaw += maxTurn;
+        if (keys.has("arrowright")) tyaw -= maxTurn;
+        const n = Math.hypot(f, r);
+        if (n > 0) { f /= n; r /= n; tx = (fx * f + rx * r) * maxSpd; ty = (fy * f + ry * r) * maxSpd; }
+      } else {
+        let f = 0;
+        if (keys.has("w") || keys.has("arrowup")) f += 1;
+        if (keys.has("s") || keys.has("arrowdown")) f -= 1;
+        if (keys.has("a") || keys.has("arrowleft")) tyaw += maxTurn;
+        if (keys.has("d") || keys.has("arrowright")) tyaw -= maxTurn;
+        tx = fx * f * maxSpd; ty = fy * f * maxSpd;
+      }
+      const kLin = 1 - Math.exp(-12.0 * dt);
+      const kYaw = 1 - Math.exp(-14.0 * dt);
+      vel.x += (tx - vel.x) * kLin;
+      vel.y += (ty - vel.y) * kLin;
+      vel.yaw += (tyaw - vel.yaw) * kYaw;
+      if (Math.hypot(vel.x, vel.y) > 0.008 || Math.abs(vel.yaw) > 0.008) {
+        navBlocked = moveWithSlidingCollision(vel.x * dt, vel.y * dt);
+        navCam.yaw += vel.yaw * dt;
+        updateCollisionPill(navBlocked);
+        requestRender("t3", true, false);
+        scheduleSharpRender("t3");
+      } else if (navBlocked && keys.size === 0) {
+        navBlocked = false;
+        updateCollisionPill(false);
+      }
+    }
+    requestAnimationFrame(navLoop);
+  }
+  requestAnimationFrame(navLoop);
+
+  async function init() {
+    const resp = await fetch("/api/meta");
+    meta = await resp.json();
+    gridW = meta.grid_w || 0;
+    gridH = meta.grid_h || 0;
+    gridRes = meta.grid_res || 0.05;
+    if (meta.nav_free_b64) navFree = decodeNavFree(meta.nav_free_b64);
+    obsBoxes = (meta.obstacles || []).concat([
+      [-0.05, -0.05, meta.room_w + 0.05, 0.0],
+      [-0.05, meta.room_d, meta.room_w + 0.05, meta.room_d + 0.05],
+      [-0.05, 0.0, 0.0, meta.room_d],
+      [meta.room_w, 0.0, meta.room_w + 0.05, meta.room_d],
+    ]);
+    if (meta.demo_timeline && meta.demo_timeline.frames) {
+      timelineFrames = meta.demo_timeline.frames;
+    }
+    gsCam.pos = [...meta.spawn.pos]; gsCam.yaw = meta.spawn.yaw; gsCam.pitch = meta.spawn.pitch;
+    navCam.pos = [...meta.spawn.pos]; navCam.yaw = meta.spawn.yaw; navCam.pitch = meta.spawn.pitch;
+    mmImg = new Image();
+    mmImg.onload = drawLidarMinimap;
+    mmImg.src = "data:image/png;base64," + meta.minimap_png_b64;
+    topStatus.textContent = "Data Collection";
+  }
+  init();
+})();
+</script>
+</body>
+</html>

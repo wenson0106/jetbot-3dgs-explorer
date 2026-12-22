@@ -1,0 +1,19 @@
+# Generated data, Blender scenes, and trained 3DGS models (too large for GitHub)
+data/
+*.ply
+*.blend
+*.blend1
+*.npz
+*.npy
+showcase_frames/
+demo_frames/
+dataset/images/
+
+# Python / OS / Editor
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+*.log
