@@ -143,8 +143,15 @@
     #hudHint {
       position: absolute; left: 14px; bottom: 14px; z-index: 8; pointer-events: none;
       background: var(--panel); border: 1px solid var(--border);
-      border-radius: 6px; padding: 5px 10px; font-size: 11px; color: var(--muted);
-      backdrop-filter: blur(6px);
+      border-radius: 8px; padding: 7px 11px; font-size: 11.5px; color: var(--muted);
+      display: flex; align-items: center; gap: 10px;
+      backdrop-filter: blur(8px);
+    }
+    #hudHint .hk { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    #hudHint kbd {
+      background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.20);
+      border-radius: 4px; padding: 1px 5px; font-size: 10.5px; font-weight: 600;
+      color: #f1f5f9; font-family: inherit;
     }
 
     #scaleBox {
@@ -213,7 +220,13 @@
           <div id="splitHandle">&#8596;</div>
         </div>
 
-        <div id="hudHint">WASD move &middot; Q/E height &middot; Drag look</div>
+        <div id="hudHint">
+          <span class="hk"><kbd>WASD</kbd> Move</span>
+          <span class="hk"><kbd>Space</kbd> Up</span>
+          <span class="hk"><kbd>Shift</kbd> Down</span>
+          <span class="hk"><kbd>Drag</kbd> Look</span>
+          <span class="hk"><kbd>Scroll</kbd> Zoom</span>
+        </div>
 
         <div id="scaleBox">
           <div id="scaleHead">
@@ -263,6 +276,9 @@
     Object.entries(panes).forEach(([k, el]) => el.classList.toggle("active", k === t));
     if (t === "t2") {
       vid.pause();
+      if (document.activeElement && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
       requestPairRender(false);
     }
   }
@@ -428,22 +444,35 @@
     scheduleSharp();
   });
 
-  // Free-fly keys
+  // Free-fly keys (WASD move, Space up, Shift down, Arrows look/move)
   const keys = new Set();
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
+    const code = e.code;
     if (activeTab === "t1") {
-      if (k === " ") { e.preventDefault(); togglePlay(); }
+      if (k === " " || code === "Space") { e.preventDefault(); togglePlay(); }
       else if (k === "arrowright") { vid.currentTime = Math.min(vid.duration || 60, vid.currentTime + 5); }
       else if (k === "arrowleft") { vid.currentTime = Math.max(0, vid.currentTime - 5); }
       return;
     }
-    if (["w","a","s","d","q","e","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) {
+    if (code === "Space" || k === " ") {
+      e.preventDefault();
+      keys.add("space");
+    } else if (k === "shift" || code === "ShiftLeft" || code === "ShiftRight") {
+      e.preventDefault();
+      keys.add("shift");
+    } else if (["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) {
       if (["arrowup","arrowdown","arrowleft","arrowright"].includes(k)) e.preventDefault();
       keys.add(k);
     }
   });
-  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("keyup", (e) => {
+    const k = e.key.toLowerCase();
+    const code = e.code;
+    if (code === "Space" || k === " ") keys.delete("space");
+    else if (k === "shift" || code === "ShiftLeft" || code === "ShiftRight") keys.delete("shift");
+    else keys.delete(k);
+  });
   window.addEventListener("blur", () => keys.clear());
 
   let lastT = performance.now();
@@ -457,8 +486,8 @@
       if (keys.has("s") || keys.has("arrowdown")) fwd -= 1;
       if (keys.has("d")) right += 1;
       if (keys.has("a")) right -= 1;
-      if (keys.has("e")) up += 1;
-      if (keys.has("q")) up -= 1;
+      if (keys.has("space")) up += 1;
+      if (keys.has("shift")) up -= 1;
       if (keys.has("arrowleft")) tyaw += spdYaw;
       if (keys.has("arrowright")) tyaw -= spdYaw;
 
