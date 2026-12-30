@@ -3,18 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>JetBot 3DGS</title>
+  <title>JetBot 3DGS Explorer — Air-Ground Comparison</title>
   <style>
     :root {
       --bg: #080c12;
       --surface: #0f1621;
-      --panel: rgba(12, 18, 28, 0.84);
-      --border: rgba(148, 163, 184, 0.24);
+      --card: #0c121c;
+      --panel: rgba(12, 18, 28, 0.86);
+      --border: rgba(148, 163, 184, 0.22);
       --text: #e2e8f0;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --amber: #fbbf24;
+      --green: #4ade80;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       background: var(--bg); color: var(--text);
@@ -23,14 +26,19 @@
     }
     #app { width: 100vw; height: 100vh; display: flex; flex-direction: column; }
 
-    /* Minimal Top Bar */
+    /* Minimal Top Bar (preserved from v1) */
     header {
-      height: 46px; flex-shrink: 0;
+      height: 46px; flex-shrink: 0; z-index: 30;
       display: flex; align-items: center; justify-content: space-between;
       padding: 0 18px; background: var(--surface);
       border-bottom: 1px solid var(--border);
     }
-    .brand { font-size: 14px; font-weight: 700; color: #f8fafc; letter-spacing: 0.2px; }
+    .brand { font-size: 14px; font-weight: 700; color: #f8fafc; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; }
+    .brand-tag {
+      font-size: 10.5px; font-weight: 600; color: var(--amber);
+      border: 1px solid rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.10);
+      padding: 2px 7px; border-radius: 999px;
+    }
     .tabs { display: flex; gap: 6px; }
     .tab-btn {
       background: transparent; color: var(--muted);
@@ -40,119 +48,465 @@
     }
     .tab-btn:hover { color: var(--text); background: rgba(148,163,184,0.08); }
     .tab-btn.active { color: #f8fafc; background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.55); }
-    .spacer { width: 88px; }
+    .spacer { width: 165px; text-align: right; font-size: 11px; color: var(--muted); }
 
     main { flex: 1; position: relative; min-height: 0; }
-    .tab-pane { position: absolute; inset: 0; display: none; }
-    .tab-pane.active { display: flex; align-items: center; justify-content: center; }
+    .tab-pane { position: absolute; inset: 0; display: none; overflow-y: auto; overflow-x: hidden; }
+    .tab-pane.active { display: block; }
 
-    /* Tab 1: YouTube-style Player */
-    #pane-t1 { background: #04070c; padding: 14px; }
-    #playerBox {
-      position: relative; width: 100%; height: 100%;
-      max-width: min(100%, calc((100vh - 74px) * 16 / 9));
-      aspect-ratio: 16 / 9;
-      background: #000; border-radius: 10px; overflow: hidden;
-      border: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: center;
+    /* ========== TAB 1: DATA COLLECTION ========== */
+    .t1-wrap { max-width: 1380px; margin: 0 auto; padding: 18px 20px 36px; display: flex; flex-direction: column; gap: 18px; }
+    .t1-intro {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border);
     }
-    #vidCapture { width: 100%; height: 100%; object-fit: contain; display: block; cursor: pointer; }
-    #ytControls {
+    .t1-intro h1 { font-size: 20px; font-weight: 700; color: #f8fafc; }
+    .t1-intro p { font-size: 13px; color: var(--muted); margin-top: 4px; max-width: 780px; line-height: 1.5; }
+    .sim-pill {
+      font-size: 11px; font-weight: 600; color: var(--amber);
+      border: 1px solid rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.08);
+      padding: 5px 11px; border-radius: 999px; white-space: nowrap;
+    }
+
+    .video-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; }
+    .cap-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .cap-head { padding: 11px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .cap-title { font-size: 13.5px; font-weight: 700; color: #f8fafc; }
+    .cap-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .badge-blue { color: var(--accent); border: 1px solid rgba(56,189,248,0.4); background: rgba(56,189,248,0.12); }
+    .badge-amber { color: var(--amber); border: 1px solid rgba(251,191,36,0.4); background: rgba(251,191,36,0.12); }
+
+    .player-box {
+      position: relative; width: 100%; aspect-ratio: 16 / 9;
+      background: #000; overflow: hidden; user-select: none;
+    }
+    .player-box video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: pointer; }
+    .yt-controls {
       position: absolute; left: 0; right: 0; bottom: 0;
-      padding: 26px 14px 10px 14px;
-      background: linear-gradient(transparent, rgba(0, 0, 0, 0.86));
-      display: flex; flex-direction: column; gap: 7px;
-      z-index: 6;
+      padding: 22px 12px 9px;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.88));
+      display: flex; flex-direction: column; gap: 6px; z-index: 6;
     }
-    #ytSeek { width: 100%; height: 5px; accent-color: #ef4444; cursor: pointer; }
-    .yt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .yt-left, .yt-right { display: flex; align-items: center; gap: 6px; }
+    .yt-seek { width: 100%; height: 4px; accent-color: #ef4444; cursor: pointer; }
+    .yt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .yt-left, .yt-right { display: flex; align-items: center; gap: 5px; }
     button.yt-btn {
       background: rgba(255,255,255,0.10); color: #f8fafc;
-      border: 1px solid rgba(255,255,255,0.14); border-radius: 5px;
-      padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.15); border-radius: 5px;
+      padding: 3px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer;
     }
-    button.yt-btn:hover { background: rgba(255,255,255,0.20); }
+    button.yt-btn:hover { background: rgba(255,255,255,0.22); }
     button.yt-btn.active { background: #ef4444; border-color: #ef4444; color: #fff; }
-    #ytTime { font-size: 12px; color: #e2e8f0; font-variant-numeric: tabular-nums; margin-left: 4px; }
+    .yt-time { font-size: 11.5px; color: #e2e8f0; font-variant-numeric: tabular-nums; margin-left: 3px; }
+    .cap-foot { padding: 9px 14px; font-size: 12px; color: var(--muted); line-height: 1.45; border-top: 1px solid rgba(148,163,184,0.12); }
 
-    /* Tab 2: Full-bleed 3DGS Space (NO footer!) */
-    #pane-t2 { background: #03060c; }
-    #navStage { position: absolute; inset: 0; cursor: grab; display: flex; align-items: center; justify-content: center; }
-    #navStage.dragging { cursor: grabbing; }
-    #navImg { width: 100%; height: 100%; object-fit: contain; pointer-events: none; display: block; }
-
-    #lidarBox {
-      position: absolute; top: 14px; right: 14px; z-index: 8;
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 10px; padding: 7px; backdrop-filter: blur(8px);
+    /* Pipeline Explanation Section */
+    .pipe-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+    .pipe-card h2 { font-size: 15px; font-weight: 700; color: #f8fafc; }
+    .pipe-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .pipe-step {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 11px 13px; display: flex; flex-direction: column; gap: 4px;
     }
-    #lidarTitle { font-size: 11px; color: var(--accent); font-weight: 600; margin-bottom: 4px; }
-    #lidarCanvas { width: 210px; height: 171px; border-radius: 6px; display: block; cursor: crosshair; border: 1px solid rgba(148,163,184,0.2); }
+    .pipe-step .k { font-size: 10.5px; font-weight: 700; color: var(--accent); letter-spacing: 0.4px; }
+    .pipe-step .v { font-size: 13.5px; font-weight: 600; color: #f8fafc; }
+    .pipe-step .d { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .cube-img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
+    .cube-cap { font-size: 11.5px; color: var(--muted); }
 
+    /* ========== TAB 2: FREE-FLY BEFORE/AFTER 3DGS SPACE ========== */
+    #t2-viewport-wrap {
+      position: relative; width: 100%; height: calc(100vh - 46px);
+      background: #03060c; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; user-select: none;
+    }
+    #compareStage {
+      --split: 50%;
+      position: relative;
+      width: min(100%, calc((100vh - 46px) * 16 / 9));
+      aspect-ratio: 16 / 9;
+      max-height: 100%;
+      background: #000;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+    }
+    #compareStage.dragging { cursor: grabbing; }
+    /* BOTH images occupy the exact FULL viewport with zero scaling distortion */
+    .cmp-img {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      display: block;
+    }
+    #imgBefore { clip-path: inset(0 calc(100% - var(--split)) 0 0); z-index: 2; }
+    #imgAfter { z-index: 1; }
+
+    /* Vertical draggable Before/After divider */
+    #splitDivider {
+      position: absolute; top: 0; bottom: 0; left: var(--split);
+      width: 28px; margin-left: -14px; z-index: 10;
+      cursor: ew-resize; display: flex; align-items: center; justify-content: center;
+      touch-action: none;
+    }
+    #splitLine { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: rgba(255,255,255,0.92); box-shadow: 0 0 10px rgba(0,0,0,0.85); pointer-events: none; }
+    #splitHandle {
+      position: relative; width: 34px; height: 34px; border-radius: 50%;
+      background: rgba(15, 22, 33, 0.92); border: 2px solid #fff;
+      color: #fff; font-size: 14px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.7); pointer-events: none;
+    }
+
+    /* Corner Labels */
+    .cmp-label {
+      position: absolute; top: 14px; z-index: 8; pointer-events: none;
+      background: rgba(8, 12, 18, 0.80); border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 7px; padding: 6px 11px; backdrop-filter: blur(6px);
+    }
+    .cmp-label strong { display: block; font-size: 12px; letter-spacing: 0.3px; }
+    .cmp-label span { font-size: 10.5px; color: var(--muted); }
+    #lblBefore { left: 14px; }
+    #lblBefore strong { color: #e2e8f0; }
+    #lblAfter { right: 14px; text-align: right; border-color: rgba(56, 189, 248, 0.45); }
+    #lblAfter strong { color: var(--accent); }
+
+    /* Minimal HUD overlays inside viewport */
+    #hudLeft {
+      position: absolute; left: 14px; bottom: 14px; z-index: 12;
+      display: flex; flex-direction: column; gap: 7px; max-width: 560px;
+    }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .hud-btn {
+      background: var(--panel); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 10px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; backdrop-filter: blur(6px);
+    }
+    .hud-btn:hover { border-color: var(--accent); color: #fff; }
+    .hud-btn.active { border-color: var(--accent); background: rgba(56,189,248,0.2); color: #fff; }
+    .hud-hint {
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 10px; font-size: 11px; color: var(--muted);
+      backdrop-filter: blur(6px); width: fit-content;
+    }
+    .hud-hint b { color: #f1f5f9; font-variant-numeric: tabular-nums; }
+
+    #hudRight {
+      position: absolute; right: 14px; bottom: 14px; z-index: 12;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
+    }
     #scaleBox {
-      position: absolute; right: 14px; bottom: 14px; z-index: 8;
-      width: 248px; padding: 10px 12px;
+      width: 224px; padding: 9px 12px;
       background: var(--panel); border: 1px solid var(--border);
-      border-radius: 10px; backdrop-filter: blur(8px);
-      display: flex; flex-direction: column; gap: 6px;
+      border-radius: 9px; backdrop-filter: blur(8px);
+      display: flex; flex-direction: column; gap: 5px;
     }
-    #scaleHead { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 600; }
+    #scaleHead { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; }
     #scaleVal { color: var(--accent); font-variant-numeric: tabular-nums; }
     #ellipsoidSlider { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    #loadingBadge {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 12;
+      background: rgba(8, 12, 18, 0.85); border: 1px solid var(--border);
+      color: var(--muted); font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      pointer-events: none; opacity: 0; transition: opacity 150ms ease;
+    }
+    #loadingBadge.show { opacity: 1; }
+
+    /* ========== TAB 2 BELOW THE FOLD: RESULTS & WALKTHROUGH ========== */
+    .t2-results {
+      max-width: 1260px; margin: 0 auto; padding: 28px 20px 48px;
+      display: flex; flex-direction: column; gap: 20px;
+      border-top: 1px solid var(--border);
+    }
+    .res-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
+    .res-head h2 { font-size: 19px; font-weight: 700; color: #f8fafc; }
+    .res-head p { font-size: 12.5px; color: var(--muted); margin-top: 4px; max-width: 780px; line-height: 1.5; }
+
+    .metrics-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; }
+    table.m-table { width: 100%; border-collapse: collapse; min-width: 680px; }
+    table.m-table th, table.m-table td {
+      padding: 12px 14px; text-align: right; border-bottom: 1px solid rgba(148,163,184,0.14);
+      font-variant-numeric: tabular-nums;
+    }
+    table.m-table th:first-child, table.m-table td:first-child { text-align: left; }
+    table.m-table thead th { font-size: 11.5px; color: var(--muted); font-weight: 600; background: var(--surface); }
+    table.m-table tbody tr:last-child td { border-bottom: none; }
+    table.m-table tbody tr.highlight { background: rgba(56, 189, 248, 0.08); }
+    table.m-table td.arm-name { font-weight: 700; color: #f8fafc; }
+    table.m-table td.best { color: var(--accent); font-weight: 700; }
+
+    .wt-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .wt-card .cap-head { border-bottom: 1px solid var(--border); }
+    .wt-box { position: relative; width: 100%; background: #000; }
+    .wt-box video { width: 100%; max-height: 460px; object-fit: contain; display: block; cursor: pointer; }
+
+    .sim-note {
+      background: rgba(251, 191, 36, 0.07); border: 1px solid rgba(251, 191, 36, 0.28);
+      border-radius: 8px; padding: 11px 14px; font-size: 12px; color: #fde68a; line-height: 1.5;
+    }
   </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <div class="brand">JetBot 3DGS</div>
+    <div class="brand">
+      JetBot 3DGS Explorer
+      <span class="brand-tag">Air-Ground Comparison</span>
+    </div>
     <nav class="tabs">
       <button class="tab-btn active" data-tab="t1">1. Data Collection</button>
       <button class="tab-btn" data-tab="t2">2. 3DGS Space</button>
     </nav>
-    <div class="spacer"></div>
+    <div class="spacer" id="headerStats">Loading models…</div>
   </header>
 
   <main>
-    <!-- TAB 1: YouTube-style Data Collection Video -->
+    <!-- ========== TAB 1: GROUND + SIMULATED AERIAL DATA COLLECTION ========== -->
     <section id="pane-t1" class="tab-pane active">
-      <div id="playerBox">
-        <video id="vidCapture" src="/api/video/capture_1x_composite?v=3" playsinline preload="auto"></video>
-        <div id="ytControls">
-          <input id="ytSeek" type="range" min="0" max="60" step="0.02" value="0" />
-          <div class="yt-row">
-            <div class="yt-left">
-              <button id="btnPlay" class="yt-btn">Play</button>
-              <span id="ytTime">0:00 / 1:00</span>
+      <div class="t1-wrap">
+        <div class="t1-intro">
+          <div>
+            <h1>Ground + Simulated Aerial 360° Data Collection</h1>
+            <p>
+              Low-height robot capture sees floors, chair legs, and undersides clearly, but misses tabletops and elevated surfaces.
+              Adding simulated aerial 360° camera stations fills those high-angle blind spots inside the same Blender apartment.
+            </p>
+          </div>
+          <div class="sim-pill">Blender Virtual Sensors · Simulation Only</div>
+        </div>
+
+        <div class="video-grid">
+          <!-- Ground: JetBot -->
+          <div class="cap-card">
+            <div class="cap-head">
+              <div>
+                <div class="cap-title">Ground Capture · JetBot v3</div>
+                <div class="cap-sub">Low eye height (z = 0.28–0.45 m) · Online 2D LiDAR exploration + sweep</div>
+              </div>
+              <span class="badge badge-blue">Low Views</span>
             </div>
-            <div class="yt-right">
-              <button class="yt-btn spd-btn" data-spd="0.5">0.5x</button>
-              <button class="yt-btn spd-btn active" data-spd="1">1x</button>
-              <button class="yt-btn spd-btn" data-spd="2">2x</button>
-              <button class="yt-btn spd-btn" data-spd="4">4x</button>
-              <button class="yt-btn spd-btn" data-spd="8">8x</button>
-              <button id="btnFs" class="yt-btn" title="Fullscreen">Full</button>
+            <div class="player-box" data-player="jb">
+              <video id="vidJetbot" src="/api/video/capture_1x_composite?v=3" playsinline preload="metadata"></video>
+              <div class="yt-controls">
+                <input class="yt-seek" type="range" min="0" max="49" step="0.05" value="0" />
+                <div class="yt-row">
+                  <div class="yt-left">
+                    <button class="yt-btn btn-play">Play</button>
+                    <span class="yt-time">0:00 / 0:49</span>
+                  </div>
+                  <div class="yt-right">
+                    <button class="yt-btn spd-btn" data-spd="0.5">0.5x</button>
+                    <button class="yt-btn spd-btn active" data-spd="1">1x</button>
+                    <button class="yt-btn spd-btn" data-spd="2">2x</button>
+                    <button class="yt-btn spd-btn" data-spd="4">4x</button>
+                    <button class="yt-btn spd-btn" data-spd="8">8x</button>
+                    <button class="yt-btn btn-fs">Full</button>
+                  </div>
+                </div>
+              </div>
             </div>
+            <div class="cap-foot">
+              360° camera on the left, live top-down 2D LiDAR mapping on top-right, and front-left 30° JetBot view below. Covers under tables, cabinet bases, and lower walls.
+            </div>
+          </div>
+
+          <!-- Aerial: Simulated Drone 360 -->
+          <div class="cap-card">
+            <div class="cap-head">
+              <div>
+                <div class="cap-title">Aerial Capture · Simulated Drone 360°</div>
+                <div class="cap-sub">24 virtual aerial stations (z = 2.10 m) · Ordered doorway-safe inspection path</div>
+              </div>
+              <span class="badge badge-amber">Simulated Stations</span>
+            </div>
+            <div class="player-box" data-player="dr">
+              <video id="vidDrone" src="/api/video/drone_capture_1x_composite?v=1" playsinline preload="metadata"></video>
+              <div class="yt-controls">
+                <input class="yt-seek" type="range" min="0" max="32" step="0.05" value="0" />
+                <div class="yt-row">
+                  <div class="yt-left">
+                    <button class="yt-btn btn-play">Play</button>
+                    <span class="yt-time">0:00 / 0:32</span>
+                  </div>
+                  <div class="yt-right">
+                    <button class="yt-btn spd-btn" data-spd="0.5">0.5x</button>
+                    <button class="yt-btn spd-btn active" data-spd="1">1x</button>
+                    <button class="yt-btn spd-btn" data-spd="2">2x</button>
+                    <button class="yt-btn spd-btn" data-spd="4">4x</button>
+                    <button class="yt-btn spd-btn" data-spd="8">8x</button>
+                    <button class="yt-btn btn-fs">Full</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="cap-foot">
+              Amber markers show the exact 24 aerial stations from <code>mixed_equal.json</code>; faint teal shows the JetBot ground path. This animation visualizes simulated camera sampling, <b>not</b> validated autonomous flight.
+            </div>
+          </div>
+        </div>
+
+        <!-- Cubemap -> Shared 3DGS Training Pipeline -->
+        <div class="pipe-card">
+          <h2>How Ground &amp; Aerial 360° Feed One Shared 3DGS Model</h2>
+          <div class="pipe-steps">
+            <div class="pipe-step">
+              <span class="k">01 · GROUND STATIONS</span>
+              <span class="v">84 Low 360° Stations</span>
+              <span class="d">JetBot height (0.28 m / 0.45 m) captures floors, furniture undersides, and lower room walls.</span>
+            </div>
+            <div class="pipe-step">
+              <span class="k">02 · AERIAL STATIONS</span>
+              <span class="v">24 High 360° Stations</span>
+              <span class="d">Simulated drone positions (2.10 m) capture tabletops, sofa cushions, and elevated geometry.</span>
+            </div>
+            <div class="pipe-step">
+              <span class="k">03 · CUBEMAP CONVERSION</span>
+              <span class="v">648 Distortion-Free Views</span>
+              <span class="d">Each 360° station converts to 6 pinhole 90° FOV faces (512×512) — 108 stations × 6 = 648 views.</span>
+            </div>
+            <div class="pipe-step">
+              <span class="k">04 · SHARED 3DGS TRAINING</span>
+              <span class="v">Single gsplat Model</span>
+              <span class="d">Both low and high cubemap views train jointly for 20,000 steps using exact synthetic Blender poses &amp; surface initialization.</span>
+            </div>
+          </div>
+          <img class="cube-img" src="/api/image/cubemap_strip" alt="6-face cubemap extracted from aerial 360 station" />
+          <div class="cube-cap">
+            Representative aerial station (<code>drone_tr_054</code>, z = 2.10 m) split into 6 distortion-free 90° FOV cubemap faces before entering the shared 3DGS training pipeline. Equal-budget arms compare JetBot Only (108 low), JetBot + Drone (84 low + 24 high), and Drone Only (108 high).
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: Full-bleed 3DGS Space (Fixed Walk + Collision + Ellipsoid Slider, NO footer) -->
+    <!-- ========== TAB 2: FREE-FLY SYNCHRONIZED BEFORE/AFTER 3DGS SPACE ========== -->
     <section id="pane-t2" class="tab-pane">
-      <div id="navStage">
-        <img id="navImg" alt="3DGS Space" />
-      </div>
-      <div id="lidarBox">
-        <div id="lidarTitle">2D LiDAR Map</div>
-        <canvas id="lidarCanvas" width="210" height="171"></canvas>
-      </div>
-      <div id="scaleBox">
-        <div id="scaleHead">
-          <span>Ellipsoid Scale</span>
-          <span id="scaleVal">1.00x</span>
+      <div id="t2-viewport-wrap">
+        <div id="compareStage">
+          <img id="imgAfter" class="cmp-img" alt="After: JetBot + Drone 3DGS" />
+          <img id="imgBefore" class="cmp-img" alt="Before: JetBot Only 3DGS" />
+
+          <div id="lblBefore" class="cmp-label">
+            <strong>BEFORE · JetBot Only</strong>
+            <span id="metaBefore">108 low stations · 648 views</span>
+          </div>
+          <div id="lblAfter" class="cmp-label">
+            <strong>AFTER · JetBot + Drone</strong>
+            <span id="metaAfter">84 low + 24 high · 648 views</span>
+          </div>
+
+          <div id="loadingBadge">Syncing both models…</div>
+
+          <div id="splitDivider" role="slider" aria-label="Before and After comparison divider" aria-valuemin="2" aria-valuemax="98" aria-valuenow="50">
+            <div id="splitLine"></div>
+            <div id="splitHandle">&#8596;</div>
+          </div>
+
+          <div id="hudLeft">
+            <div class="preset-row" id="presetRow"></div>
+            <div class="hud-hint">
+              <span><b>WASD</b> move</span>
+              <span><b>Q/E</b> down/up</span>
+              <span><b>Drag</b> look</span>
+              <span><b>↔ Bar</b> compare</span>
+              <span id="posReadout">z = <b>1.55 m</b></span>
+              <span id="msReadout"></span>
+            </div>
+          </div>
+
+          <div id="hudRight">
+            <div id="scaleBox">
+              <div id="scaleHead">
+                <span>Ellipsoid Scale (Both)</span>
+                <span id="scaleVal">1.00x</span>
+              </div>
+              <input id="ellipsoidSlider" type="range" min="0.08" max="1.00" step="0.02" value="1.00" />
+            </div>
+            <button id="btnScrollResults" class="hud-btn">↓ Results &amp; 3-Way Video</button>
+          </div>
         </div>
-        <input id="ellipsoidSlider" type="range" min="0.08" max="1.00" step="0.02" value="1.00" />
+      </div>
+
+      <!-- Below the Fold: Three-Way Metrics & Walkthrough Video -->
+      <div class="t2-results" id="resultsSection">
+        <div class="res-head">
+          <div>
+            <h2>Three-Way Air-Ground Experiment Results</h2>
+            <p>
+              Equal training budget across all three arms: <b>648 training images</b> (108 six-face cubemap stations),
+              <b>144 identical held-out views</b> (72 low, 72 high), and <b>20,000 optimization steps</b> (seed 123).
+            </p>
+          </div>
+          <div class="sim-pill">Equal Budget · Blender Simulation</div>
+        </div>
+
+        <div class="metrics-card">
+          <table class="m-table">
+            <thead>
+              <tr>
+                <th>Capture Strategy</th>
+                <th>Training Stations</th>
+                <th>Gaussians</th>
+                <th>Low-View PSNR / SSIM</th>
+                <th>High-View PSNR / SSIM</th>
+                <th>All Held-Out PSNR / SSIM</th>
+              </tr>
+            </thead>
+            <tbody id="metricsBody">
+              <tr>
+                <td class="arm-name">JetBot Only</td><td>108 low</td><td>743,135</td>
+                <td>33.38 dB / 0.9644</td><td>26.37 dB / 0.9215</td><td>29.87 dB / 0.9430</td>
+              </tr>
+              <tr class="highlight">
+                <td class="arm-name">JetBot + Drone (Default After)</td><td>84 low + 24 high</td><td>760,157</td>
+                <td>33.65 dB / 0.9653</td><td>36.20 dB / 0.9763</td><td class="best">34.92 dB / 0.9708</td>
+              </tr>
+              <tr>
+                <td class="arm-name">Drone Only</td><td>108 high</td><td>560,004</td>
+                <td>25.41 dB / 0.8938</td><td class="best">37.09 dB / 0.9833</td><td>31.25 dB / 0.9385</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="wt-card">
+          <div class="cap-head">
+            <div>
+              <div class="cap-title">Three-Way Walkthrough Video (18 s)</div>
+              <div class="cap-sub">Side-by-side renders from all three trained PLY models rising from z = 0.28 m to z = 2.10 m (living room &amp; dining area)</div>
+            </div>
+            <span class="badge badge-blue">JetBot · Combined · Drone</span>
+          </div>
+          <div class="player-box wt-box" data-player="wt">
+            <video id="vidWalkthrough" src="/api/video/airground_walkthrough?v=1" playsinline preload="metadata"></video>
+            <div class="yt-controls">
+              <input class="yt-seek" type="range" min="0" max="18" step="0.05" value="0" />
+              <div class="yt-row">
+                <div class="yt-left">
+                  <button class="yt-btn btn-play">Play</button>
+                  <span class="yt-time">0:00 / 0:18</span>
+                </div>
+                <div class="yt-right">
+                  <button class="yt-btn spd-btn" data-spd="0.5">0.5x</button>
+                  <button class="yt-btn spd-btn active" data-spd="1">1x</button>
+                  <button class="yt-btn spd-btn" data-spd="2">2x</button>
+                  <button class="yt-btn btn-fs">Full</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-note">
+          <b>Simulation note:</b> All views, camera poses, aerial sampling stations, and per-arm surface point initializations come from the synthetic Blender apartment using virtual sensors. The mixed arm improves overall PSNR by <b>+5.05 dB</b> vs. JetBot Only and <b>+3.67 dB</b> vs. fixed-height Drone Only, demonstrating low/high viewpoint complementarity in simulation (not physical hardware capture or validated autonomous drone flight).
+        </div>
       </div>
     </section>
   </main>
@@ -162,293 +516,230 @@
 (() => {
   let activeTab = "t1";
   const tabBtns = document.querySelectorAll(".tab-btn");
-  const panes = { t1: document.getElementById("pane-t1"), t2: document.getElementById("pane-t2") };
+  const paneT1 = document.getElementById("pane-t1");
+  const paneT2 = document.getElementById("pane-t2");
+  const headerStats = document.getElementById("headerStats");
 
-  // Tab 1 (YouTube-style video)
-  const playerBox = document.getElementById("playerBox");
-  const vid = document.getElementById("vidCapture");
-  const btnPlay = document.getElementById("btnPlay");
-  const ytSeek = document.getElementById("ytSeek");
-  const ytTime = document.getElementById("ytTime");
-  const spdBtns = document.querySelectorAll(".spd-btn");
-  const btnFs = document.getElementById("btnFs");
-
-  // Tab 2 (Walk + Collision + LiDAR + Ellipsoid Slider)
-  const navStage = document.getElementById("navStage");
-  const navImg = document.getElementById("navImg");
-  const lidarCanvas = document.getElementById("lidarCanvas");
-  const lidarCtx = lidarCanvas.getContext("2d");
-  const ellipsoidSlider = document.getElementById("ellipsoidSlider");
-  const scaleVal = document.getElementById("scaleVal");
-
-  let meta = null;
-  let mmImg = null;
-  let navFree = null;
-  let obsGrid = null;
-  let gridW = 0, gridH = 0, gridRes = 0.05;
-  let gridOrigin = [0, 0];
-
-  let cam = { pos: [0.65, 3.35, 0.28], yaw: -0.49, pitch: 0.12, fov: 78, scaleMult: 1.0 };
-  let vel = { x: 0, y: 0, yaw: 0 };
-  let renderInFlight = false;
-  let renderDirty = false;
-  let prevBlobUrl = null;
-  let settleTimer = null;
-
+  // --- Shared minimalist video player wiring ---
   function fmtTime(sec) {
     const s = Math.max(0, Math.floor(sec || 0));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
+  const allVideos = [];
+  document.querySelectorAll(".player-box").forEach(box => {
+    const vid = box.querySelector("video");
+    const btnPlay = box.querySelector(".btn-play");
+    const seek = box.querySelector(".yt-seek");
+    const timeEl = box.querySelector(".yt-time");
+    const btnFs = box.querySelector(".btn-fs");
+    const spdBtns = box.querySelectorAll(".spd-btn");
+    allVideos.push(vid);
+
+    const toggle = () => { if (vid.paused) vid.play().catch(() => {}); else vid.pause(); };
+    vid.addEventListener("click", toggle);
+    btnPlay.addEventListener("click", toggle);
+    vid.addEventListener("play", () => { btnPlay.textContent = "Pause"; });
+    vid.addEventListener("pause", () => { btnPlay.textContent = "Play"; });
+    vid.addEventListener("ended", () => { btnPlay.textContent = "Replay"; });
+    vid.addEventListener("loadedmetadata", () => {
+      seek.max = vid.duration.toFixed(2);
+      timeEl.textContent = `${fmtTime(vid.currentTime)} / ${fmtTime(vid.duration)}`;
+    });
+    vid.addEventListener("timeupdate", () => {
+      if (!vid.duration) return;
+      seek.value = vid.currentTime.toFixed(2);
+      timeEl.textContent = `${fmtTime(vid.currentTime)} / ${fmtTime(vid.duration)}`;
+    });
+    seek.addEventListener("input", () => { vid.currentTime = parseFloat(seek.value); });
+    spdBtns.forEach(b => b.addEventListener("click", () => {
+      vid.playbackRate = parseFloat(b.dataset.spd);
+      spdBtns.forEach(x => x.classList.toggle("active", x === b));
+    }));
+    btnFs.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else box.requestFullscreen?.().catch(() => {});
+    });
+  });
 
   function switchTab(t) {
     activeTab = t;
     tabBtns.forEach(b => b.classList.toggle("active", b.dataset.tab === t));
-    Object.entries(panes).forEach(([k, el]) => el.classList.toggle("active", k === t));
+    paneT1.classList.toggle("active", t === "t1");
+    paneT2.classList.toggle("active", t === "t2");
     if (t === "t2") {
-      vid.pause();
-      btnPlay.textContent = "Play";
-      drawLidarMinimap();
-      requestRender(false, false);
+      allVideos.forEach(v => { if (v.id !== "vidWalkthrough") v.pause(); });
+      paneT2.scrollTop = 0;
+      requestPairRender(false);
+    } else {
+      document.getElementById("vidWalkthrough")?.pause();
     }
   }
   tabBtns.forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-  // --- YouTube-style Controls ---
-  function togglePlay() {
-    if (vid.paused) {
-      vid.play().catch(() => {});
-    } else {
-      vid.pause();
+  // --- Tab 2: Synchronized Before/After Dual-Model Free-Fly Viewport ---
+  const compareStage = document.getElementById("compareStage");
+  const imgBefore = document.getElementById("imgBefore");
+  const imgAfter = document.getElementById("imgAfter");
+  const splitDivider = document.getElementById("splitDivider");
+  const posReadout = document.getElementById("posReadout");
+  const msReadout = document.getElementById("msReadout");
+  const loadingBadge = document.getElementById("loadingBadge");
+  const presetRow = document.getElementById("presetRow");
+  const ellipsoidSlider = document.getElementById("ellipsoidSlider");
+  const scaleVal = document.getElementById("scaleVal");
+  const metaBefore = document.getElementById("metaBefore");
+  const metaAfter = document.getElementById("metaAfter");
+  const metricsBody = document.getElementById("metricsBody");
+  const btnScrollResults = document.getElementById("btnScrollResults");
+  const resultsSection = document.getElementById("resultsSection");
+
+  btnScrollResults.addEventListener("click", () => {
+    resultsSection.scrollIntoView({ behavior: "smooth" });
+  });
+
+  // Pure CSS divider drag (NEVER changes camera or re-renders models)
+  let splitPct = 50;
+  let draggingSplit = false;
+  function setSplitPct(p) {
+    splitPct = Math.max(2, Math.min(98, p));
+    compareStage.style.setProperty("--split", splitPct.toFixed(2) + "%");
+    splitDivider.setAttribute("aria-valuenow", Math.round(splitPct));
+  }
+  function updateSplitFromClientX(clientX) {
+    const rect = compareStage.getBoundingClientRect();
+    setSplitPct(((clientX - rect.left) / rect.width) * 100);
+  }
+  splitDivider.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    draggingSplit = true;
+    splitDivider.setPointerCapture?.(e.pointerId);
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (draggingSplit) {
+      updateSplitFromClientX(e.clientX);
+    } else if (draggingCam && activeTab === "t2") {
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      cam.yaw -= dx * 0.0042;
+      cam.pitch = Math.max(-1.42, Math.min(1.42, cam.pitch - dy * 0.0042));
+      requestPairRender(true);
+      scheduleSharp();
     }
-  }
-  vid.addEventListener("play", () => { btnPlay.textContent = "Pause"; });
-  vid.addEventListener("pause", () => { btnPlay.textContent = "Play"; });
-  vid.addEventListener("ended", () => { btnPlay.textContent = "Replay"; });
-  vid.addEventListener("click", togglePlay);
-  btnPlay.addEventListener("click", togglePlay);
-
-  vid.addEventListener("loadedmetadata", () => {
-    ytSeek.max = vid.duration.toFixed(2);
-    ytTime.textContent = `${fmtTime(vid.currentTime)} / ${fmtTime(vid.duration)}`;
   });
-  vid.addEventListener("timeupdate", () => {
-    if (!vid.duration) return;
-    ytSeek.value = vid.currentTime.toFixed(2);
-    ytTime.textContent = `${fmtTime(vid.currentTime)} / ${fmtTime(vid.duration)}`;
-  });
-  ytSeek.addEventListener("input", () => {
-    vid.currentTime = parseFloat(ytSeek.value);
-  });
-  spdBtns.forEach(b => {
-    b.addEventListener("click", () => {
-      const rate = parseFloat(b.dataset.spd);
-      vid.playbackRate = rate;
-      spdBtns.forEach(x => x.classList.toggle("active", x === b));
-    });
-  });
-  btnFs.addEventListener("click", () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else playerBox.requestFullscreen?.().catch(() => {});
+  window.addEventListener("pointerup", () => {
+    draggingSplit = false;
+    draggingCam = false;
+    compareStage.classList.remove("dragging");
   });
 
-  // --- 3DGS-Derived Occupancy Sliding Collision + Live 2D Ray-Casting ---
-  function decodeGrid(b64) {
-    const raw = atob(b64);
-    const out = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-    return out;
+  // Free-fly camera state & bounds (NO JetBot height restriction or 2D collision!)
+  let bounds = { x_min: 0.18, x_max: 6.22, y_min: 0.18, y_max: 5.02, z_min: 0.12, z_max: 2.58 };
+  let cam = { pos: [1.45, 3.28, 1.55], yaw: -1.57, pitch: -0.58, fov: 78, scaleMult: 1.0 };
+  let vel = { x: 0, y: 0, z: 0, yaw: 0 };
+  let renderInFlight = false;
+  let renderDirty = false;
+  let prevUrlBefore = null, prevUrlAfter = null;
+  let settleTimer = null;
+  let hasRenderedOnce = false;
+
+  function clampPos(p) {
+    p[0] = Math.max(bounds.x_min, Math.min(bounds.x_max, p[0]));
+    p[1] = Math.max(bounds.y_min, Math.min(bounds.y_max, p[1]));
+    p[2] = Math.max(bounds.z_min, Math.min(bounds.z_max, p[2]));
   }
-  function isFreeXY(x, y) {
-    if (!navFree || gridW <= 0 || gridH <= 0) return true;
-    const gx = Math.floor((x - gridOrigin[0]) / gridRes);
-    const gy = Math.floor((y - gridOrigin[1]) / gridRes);
-    if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return false;
-    return navFree[gy * gridW + gx] > 0;
-  }
-  function moveWithSlidingCollision(dx, dy) {
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1e-6) return;
-    const steps = Math.max(1, Math.ceil(dist / 0.02));
-    const sx = dx / steps, sy = dy / steps;
-    let cx = cam.pos[0], cy = cam.pos[1];
-    for (let i = 0; i < steps; i++) {
-      const nx = cx + sx, ny = cy + sy;
-      if (isFreeXY(nx, ny)) { cx = nx; cy = ny; }
-      else if (isFreeXY(nx, cy)) { cx = nx; }
-      else if (isFreeXY(cx, ny)) { cy = ny; }
-      else { break; }
-    }
-    cam.pos[0] = cx;
-    cam.pos[1] = cy;
+  function updateHudPos() {
+    posReadout.innerHTML = `x=<b>${cam.pos[0].toFixed(2)}</b> y=<b>${cam.pos[1].toFixed(2)}</b> z=<b>${cam.pos[2].toFixed(2)} m</b>`;
   }
 
-  function castGridRay(ox, oy, ang, maxRange = 4.5) {
-    if (!obsGrid || gridW <= 0 || gridH <= 0) return [ox, oy];
-    const dx = Math.cos(ang), dy = Math.sin(ang);
-    const step = gridRes * 0.45;
-    for (let t = 0.05; t <= maxRange; t += step) {
-      const rx = ox + dx * t;
-      const ry = oy + dy * t;
-      const gx = Math.floor((rx - gridOrigin[0]) / gridRes);
-      const gy = Math.floor((ry - gridOrigin[1]) / gridRes);
-      if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH || obsGrid[gy * gridW + gx] > 0) {
-        return [rx, ry];
-      }
-    }
-    return [ox + dx * maxRange, oy + dy * maxRange];
-  }
-
-  function drawLidarMinimap() {
-    if (!meta || !mmImg) return;
-    const cw = lidarCanvas.width, ch = lidarCanvas.height;
-    lidarCtx.clearRect(0, 0, cw, ch);
-    lidarCtx.drawImage(mmImg, 0, 0, cw, ch);
-    const w2p = (wx, wy) => [
-      ((wx - gridOrigin[0]) / meta.room_w) * cw,
-      ch - ((wy - gridOrigin[1]) / meta.room_d) * ch,
-    ];
-    const [jx, jy] = w2p(cam.pos[0], cam.pos[1]);
-
-    if (obsGrid) {
-      lidarCtx.strokeStyle = "rgba(248, 113, 113, 0.34)";
-      lidarCtx.lineWidth = 1;
-      lidarCtx.fillStyle = "rgba(248, 113, 113, 0.85)";
-      const nRays = 48;
-      for (let i = 0; i < nRays; i++) {
-        const ang = cam.yaw + (i / nRays) * Math.PI * 2;
-        const [hx, hy] = castGridRay(cam.pos[0], cam.pos[1], ang);
-        const [px, py] = w2p(hx, hy);
-        lidarCtx.beginPath();
-        lidarCtx.moveTo(jx, jy);
-        lidarCtx.lineTo(px, py);
-        lidarCtx.stroke();
-        lidarCtx.fillRect(px - 1, py - 1, 2, 2);
-      }
-    }
-
-    const halfFov = (cam.fov * Math.PI / 180) * 0.5;
-    const cone = 26;
-    lidarCtx.beginPath();
-    lidarCtx.moveTo(jx, jy);
-    lidarCtx.lineTo(jx + Math.cos(cam.yaw - halfFov) * cone, jy - Math.sin(cam.yaw - halfFov) * cone);
-    lidarCtx.lineTo(jx + Math.cos(cam.yaw + halfFov) * cone, jy - Math.sin(cam.yaw + halfFov) * cone);
-    lidarCtx.closePath();
-    lidarCtx.fillStyle = "rgba(74, 222, 128, 0.30)";
-    lidarCtx.fill();
-
-    lidarCtx.beginPath();
-    lidarCtx.arc(jx, jy, 4.5, 0, Math.PI * 2);
-    lidarCtx.fillStyle = "#4ade80";
-    lidarCtx.fill();
-    lidarCtx.strokeStyle = "#fff";
-    lidarCtx.lineWidth = 1.2;
-    lidarCtx.stroke();
-  }
-
-  async function requestRender(isLowRes = false, isTeleport = false) {
-    drawLidarMinimap();
+  async function requestPairRender(isMoving = false) {
+    updateHudPos();
     if (renderInFlight) { renderDirty = true; return; }
     renderInFlight = true;
     renderDirty = false;
+    if (!hasRenderedOnce) loadingBadge.classList.add("show");
     try {
-      const resp = await fetch("/api/render", {
+      const resp = await fetch("/api/render_pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pos: [...cam.pos],
-          prev_pos: [...cam.pos],
           yaw: cam.yaw,
           pitch: cam.pitch,
           fov: cam.fov,
           scale_mult: cam.scaleMult,
-          width: isLowRes ? 800 : 960,
-          height: isLowRes ? 450 : 540,
+          width: isMoving ? 768 : 1024,
+          height: isMoving ? 432 : 576,
         }),
       });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
-      if (isTeleport && resp.headers.get("X-Collision") === "1") {
-        const cp = resp.headers.get("X-Clamped-Pos");
-        if (cp) {
-          const arr = cp.split(",").map(Number);
-          if (arr.length === 3 && arr.every(Number.isFinite)) cam.pos = arr;
-        }
-      }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      navImg.src = url;
-      if (prevBlobUrl) URL.revokeObjectURL(prevBlobUrl);
-      prevBlobUrl = url;
-      drawLidarMinimap();
+      const ms = resp.headers.get("X-Render-Ms");
+      const buf = await resp.arrayBuffer();
+      const view = new DataView(buf);
+      const lenBefore = view.getUint32(0, true);
+      const beforeBytes = buf.slice(4, 4 + lenBefore);
+      const afterBytes = buf.slice(4 + lenBefore);
+      const urlB = URL.createObjectURL(new Blob([beforeBytes], { type: "image/jpeg" }));
+      const urlA = URL.createObjectURL(new Blob([afterBytes], { type: "image/jpeg" }));
+      // Assign both synchronously so Before & After never show mismatched poses
+      imgBefore.src = urlB;
+      imgAfter.src = urlA;
+      if (prevUrlBefore) URL.revokeObjectURL(prevUrlBefore);
+      if (prevUrlAfter) URL.revokeObjectURL(prevUrlAfter);
+      prevUrlBefore = urlB;
+      prevUrlAfter = urlA;
+      hasRenderedOnce = true;
+      loadingBadge.classList.remove("show");
+      if (ms) msReadout.textContent = `${parseFloat(ms).toFixed(0)} ms (2× full)`;
     } catch (_) {
     } finally {
       renderInFlight = false;
-      if (renderDirty && activeTab === "t2") requestRender(false, false);
+      if (renderDirty && activeTab === "t2") requestPairRender(true);
     }
   }
 
   function scheduleSharp() {
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
-      if (activeTab === "t2") requestRender(false, false);
-    }, 140);
+      if (activeTab === "t2") requestPairRender(false);
+    }, 135);
   }
 
-  // Ellipsoid Scale slider
+  // Camera drag look & scroll wheel FOV
+  let draggingCam = false, lastX = 0, lastY = 0;
+  compareStage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || draggingSplit) return;
+    if (e.target.closest("#hudLeft") || e.target.closest("#hudRight") || e.target.closest("#splitDivider")) return;
+    draggingCam = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    compareStage.classList.add("dragging");
+  });
+  compareStage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    cam.fov = Math.max(45, Math.min(105, cam.fov + (e.deltaY > 0 ? 3 : -3)));
+    requestPairRender(true);
+    scheduleSharp();
+  }, { passive: false });
+
+  // Ellipsoid scale slider (shared identically by both models)
   ellipsoidSlider.addEventListener("input", () => {
     const v = parseFloat(ellipsoidSlider.value);
     cam.scaleMult = v;
     scaleVal.textContent = v.toFixed(2) + "x";
-    requestRender(true, false);
+    requestPairRender(true);
     scheduleSharp();
   });
 
-  // Click LiDAR map to teleport
-  lidarCanvas.addEventListener("pointerdown", (e) => {
-    if (!meta) return;
-    e.stopPropagation();
-    const rect = lidarCanvas.getBoundingClientRect();
-    const wx = gridOrigin[0] + ((e.clientX - rect.left) / rect.width) * meta.room_w;
-    const wy = gridOrigin[1] + (1 - (e.clientY - rect.top) / rect.height) * meta.room_d;
-    vel.x = vel.y = vel.yaw = 0;
-    cam.pos = [wx, wy, meta.default_cam_z];
-    requestRender(false, true);
-  });
-
-  // Mouse drag look + wheel zoom
-  let dragging = false, lx = 0, ly = 0;
-  navStage.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    dragging = true; lx = e.clientX; ly = e.clientY;
-    navStage.classList.add("dragging");
-  });
-  window.addEventListener("pointermove", (e) => {
-    if (!dragging || activeTab !== "t2") return;
-    const dx = e.clientX - lx, dy = e.clientY - ly;
-    lx = e.clientX; ly = e.clientY;
-    cam.yaw -= dx * 0.0042;
-    cam.pitch = Math.max(-1.05, Math.min(1.15, cam.pitch - dy * 0.0042));
-    requestRender(true, false);
-    scheduleSharp();
-  });
-  window.addEventListener("pointerup", () => { dragging = false; navStage.classList.remove("dragging"); });
-  navStage.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    cam.fov = Math.max(45, Math.min(105, cam.fov + (e.deltaY > 0 ? 3 : -3)));
-    requestRender(true, false);
-    scheduleSharp();
-  }, { passive: false });
-
-  // Fixed Walk mode (WASD + Arrow turn; Space/Arrows on Tab 1)
+  // Free-fly keyboard loop (WASD + Q/E + arrow turn)
   const keys = new Set();
   window.addEventListener("keydown", (e) => {
+    if (activeTab !== "t2") return;
     const k = e.key.toLowerCase();
-    if (activeTab === "t1") {
-      if (k === " ") { e.preventDefault(); togglePlay(); }
-      else if (k === "arrowright") { vid.currentTime = Math.min(vid.duration || 60, vid.currentTime + 5); }
-      else if (k === "arrowleft") { vid.currentTime = Math.max(0, vid.currentTime - 5); }
-      return;
+    if (["w","a","s","d","q","e","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) {
+      if (["arrowup","arrowdown","arrowleft","arrowright"].includes(k)) e.preventDefault();
+      keys.add(k);
     }
-    if (["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) keys.add(k);
   });
   window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
   window.addEventListener("blur", () => keys.clear());
@@ -458,30 +749,41 @@
     const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
     lastT = now;
     if (activeTab === "t2") {
-      const maxSpd = 1.05, maxTurn = 1.9;
-      let f = 0, r = 0, tyaw = 0;
-      if (keys.has("w") || keys.has("arrowup")) f += 1;
-      if (keys.has("s") || keys.has("arrowdown")) f -= 1;
-      if (keys.has("d")) r += 1;
-      if (keys.has("a")) r -= 1;
-      if (keys.has("arrowleft")) tyaw += maxTurn;
-      if (keys.has("arrowright")) tyaw -= maxTurn;
+      const spdH = 1.25, spdV = 0.95, spdYaw = 1.8;
+      let fwd = 0, right = 0, up = 0, tyaw = 0;
+      if (keys.has("w") || keys.has("arrowup")) fwd += 1;
+      if (keys.has("s") || keys.has("arrowdown")) fwd -= 1;
+      if (keys.has("d")) right += 1;
+      if (keys.has("a")) right -= 1;
+      if (keys.has("e")) up += 1;
+      if (keys.has("q")) up -= 1;
+      if (keys.has("arrowleft")) tyaw += spdYaw;
+      if (keys.has("arrowright")) tyaw -= spdYaw;
 
       const fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw);
       const rx = Math.sin(cam.yaw), ry = -Math.cos(cam.yaw);
       let tx = 0, ty = 0;
-      const n = Math.hypot(f, r);
-      if (n > 0) { f /= n; r /= n; tx = (fx * f + rx * r) * maxSpd; ty = (fy * f + ry * r) * maxSpd; }
-
+      const nh = Math.hypot(fwd, right);
+      if (nh > 0) {
+        fwd /= nh; right /= nh;
+        tx = (fx * fwd + rx * right) * spdH;
+        ty = (fy * fwd + ry * right) * spdH;
+      }
+      const tz = up * spdV;
       const kLin = 1 - Math.exp(-12.0 * dt);
       const kYaw = 1 - Math.exp(-14.0 * dt);
       vel.x += (tx - vel.x) * kLin;
       vel.y += (ty - vel.y) * kLin;
+      vel.z += (tz - vel.z) * kLin;
       vel.yaw += (tyaw - vel.yaw) * kYaw;
-      if (Math.hypot(vel.x, vel.y) > 0.008 || Math.abs(vel.yaw) > 0.008) {
-        moveWithSlidingCollision(vel.x * dt, vel.y * dt);
+
+      if (Math.hypot(vel.x, vel.y, vel.z) > 0.008 || Math.abs(vel.yaw) > 0.008) {
+        cam.pos[0] += vel.x * dt;
+        cam.pos[1] += vel.y * dt;
+        cam.pos[2] += vel.z * dt;
+        clampPos(cam.pos);
         cam.yaw += vel.yaw * dt;
-        requestRender(true, false);
+        requestPairRender(true);
         scheduleSharp();
       }
     }
@@ -490,20 +792,64 @@
   requestAnimationFrame(loop);
 
   async function init() {
-    const resp = await fetch("/api/meta");
-    meta = await resp.json();
-    gridW = meta.grid_w || 0;
-    gridH = meta.grid_h || 0;
-    gridRes = meta.grid_res || 0.05;
-    gridOrigin = meta.grid_origin || [0, 0];
-    if (meta.nav_free_b64) navFree = decodeGrid(meta.nav_free_b64);
-    if (meta.obs_grid_b64) obsGrid = decodeGrid(meta.obs_grid_b64);
-    cam.pos = [...meta.spawn.pos];
-    cam.yaw = meta.spawn.yaw;
-    cam.pitch = meta.spawn.pitch;
-    mmImg = new Image();
-    mmImg.onload = drawLidarMinimap;
-    mmImg.src = "data:image/png;base64," + meta.minimap_png_b64;
+    try {
+      const resp = await fetch("/api/meta");
+      const meta = await resp.json();
+      if (meta.bounds) bounds = meta.bounds;
+      if (meta.spawn) {
+        cam.pos = [...meta.spawn.pos];
+        cam.yaw = meta.spawn.yaw;
+        cam.pitch = meta.spawn.pitch;
+      }
+      if (meta.models) {
+        metaBefore.textContent = `${meta.models.before.stations} · ${(meta.models.before.gaussians / 1000).toFixed(0)}k GS`;
+        metaAfter.textContent = `${meta.models.after.stations} · ${(meta.models.after.gaussians / 1000).toFixed(0)}k GS`;
+        headerStats.textContent = "Dual Live 3DGS";
+      }
+      if (Array.isArray(meta.presets)) {
+        presetRow.innerHTML = "";
+        meta.presets.forEach((p, idx) => {
+          const btn = document.createElement("button");
+          btn.className = "hud-btn" + (idx === 0 ? " active" : "");
+          btn.textContent = p.label;
+          btn.addEventListener("click", () => {
+            presetRow.querySelectorAll(".hud-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            vel.x = vel.y = vel.z = vel.yaw = 0;
+            cam.pos = [...p.pos];
+            cam.yaw = p.yaw;
+            cam.pitch = p.pitch;
+            requestPairRender(false);
+          });
+          presetRow.appendChild(btn);
+        });
+      }
+      if (meta.experiment && Array.isArray(meta.experiment.results)) {
+        const labelMap = {
+          ground_full: "JetBot Only",
+          mixed_equal: "JetBot + Drone (Default After)",
+          drone_only: "Drone Only",
+        };
+        metricsBody.innerHTML = meta.experiment.results.map(r => {
+          const isMixed = r.arm === "mixed_equal";
+          const isBestHigh = r.arm === "drone_only";
+          const stText = r.arm === "ground_full" ? `${r.ground_stations} low`
+            : r.arm === "drone_only" ? `${r.aerial_stations} high`
+            : `${r.ground_stations} low + ${r.aerial_stations} high`;
+          return `<tr class="${isMixed ? "highlight" : ""}">
+            <td class="arm-name">${labelMap[r.arm] || r.arm}</td>
+            <td>${stText}</td>
+            <td>${Number(r.gaussians).toLocaleString()}</td>
+            <td>${r.low_psnr.toFixed(2)} dB / ${r.low_ssim.toFixed(4)}</td>
+            <td class="${isBestHigh ? "best" : ""}">${r.high_psnr.toFixed(2)} dB / ${r.high_ssim.toFixed(4)}</td>
+            <td class="${isMixed ? "best" : ""}">${r.val_psnr.toFixed(2)} dB / ${r.val_ssim.toFixed(4)}</td>
+          </tr>`;
+        }).join("");
+      }
+      updateHudPos();
+    } catch (_) {
+      headerStats.textContent = "Offline";
+    }
   }
   init();
 })();
