@@ -94,3 +94,8 @@ presentation/   # 5-slide deck with speaker notes
 
 ## License
 MIT
+
+
+## New experiment: Air-ground and drone-only 3DGS comparison
+
+See [the three-way simulated experiment](experiments/airground_3dgs/README.md) for the equal-budget protocol, reconstruction metrics, source code, and comparison video. The original JetBot demo remains unchanged.
