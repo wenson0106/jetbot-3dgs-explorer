@@ -1,4 +1,28 @@
-# Virtual JetBot 3DGS Explorer
+# Indoor 3DGS Explorer: JetBot + Drone
+
+## New demo: JetBot vs. Drone vs. Combined
+
+**[▶ Watch the 18-second three-way comparison video (MP4)](experiments/airground_3dgs/results/airground_three_way_walkthrough.mp4)**
+
+[![Three-way 3DGS comparison at a high viewpoint — click to watch the video](experiments/airground_3dgs/results/qa3_high.jpg)](experiments/airground_3dgs/results/airground_three_way_walkthrough.mp4)
+
+The new simulation compares low viewpoints from JetBot, high viewpoints from a drone-mounted 360° camera, and a combined dataset trained with the same 3DGS algorithm. All three models use the same number of training images (648), the same 20,000 training steps, and the same 144 held-out test views.
+
+| Capture strategy | Low PSNR | High PSNR | Overall PSNR | Overall SSIM |
+| --- | ---: | ---: | ---: | ---: |
+| JetBot only | 33.38 | 26.37 | 29.87 | 0.9430 |
+| Drone only | 25.41 | **37.09** | 31.25 | 0.9385 |
+| **JetBot + Drone** | **33.65** | 36.20 | **34.92** | **0.9708** |
+
+![Low-angle comparison with ground truth and three independently trained models](experiments/airground_3dgs/results/qa3_low.jpg)
+
+Combining low and high viewpoints gives the best overall reconstruction in this simulated apartment. This is a simulation using Blender ground-truth camera poses and mesh-derived initial points, not a real-world drone experiment or proof that JetBot is essential.
+
+**[Full experiment, source code and reproduction steps](experiments/airground_3dgs/README.md)** · [Metrics JSON](experiments/airground_3dgs/results/metrics.json)
+
+---
+
+## Original JetBot-only project
 
 We built a virtual indoor setup using a **JetBot v3**, a **2D LiDAR (LDS-01)**, and a **360° camera (Ricoh Theta V)** to capture full indoor coverage, train a **3D Gaussian Splatting (3DGS)** scene, and walk around it in a browser.
 
