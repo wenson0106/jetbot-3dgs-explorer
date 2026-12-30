@@ -144,7 +144,10 @@ def create_app(
 
     @app.get("/")
     def index():
-        return send_file(ui_html, mimetype="text/html")
+        resp = send_file(ui_html, mimetype="text/html", max_age=0)
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        resp.headers["Pragma"] = "no-cache"
+        return resp
 
     @app.get("/api/meta")
     def api_meta():
